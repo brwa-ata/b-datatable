@@ -240,6 +240,8 @@ With `show-select`, checking rows shows a bar with the count, your buttons, and 
 
 ## Saved views
 
+> Saved views are turned off for now: `show-views-btn` has no effect.
+
 `show-views-btn` (needs `table-header-local-storage-name`) adds a toolbar button to save the current
 filters, sort, visible columns, column order and widths under a name, and to switch back to
 any of them later. Views are kept in localStorage under `<name>_views` and emitted as `update:views`.

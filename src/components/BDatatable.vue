@@ -1041,7 +1041,11 @@ const emit = defineEmits<{
   'db-click:row': [row: object]
 }>()
 
-const viewsEnabled = computed(() => props.showViewsBtn && !!props.tableHeaderLocalStorageName)
+// Saved views are hidden for now: `showViewsBtn` is ignored until this is turned back on.
+// Views already saved in localStorage are left as they are.
+const SAVED_VIEWS_AVAILABLE = false
+
+const viewsEnabled = computed(() => SAVED_VIEWS_AVAILABLE && props.showViewsBtn && !!props.tableHeaderLocalStorageName)
 
 const hasLeftActions = computed(
   () =>
@@ -1789,7 +1793,7 @@ const viewsStorageKey = computed(() =>
 )
 
 function loadViews(): BTableView[] {
-  if (!props.showViewsBtn) return []
+  if (!viewsEnabled.value) return []
   const saved = readStorage<BTableView[]>(viewsStorageKey.value)
   return Array.isArray(saved) ? saved.filter((view) => view && typeof view.name === 'string') : []
 }
