@@ -164,6 +164,9 @@ const ITEM_HEIGHT = 32
 const props = defineProps<{
   columnKey: string
   data: Array<Record<string, unknown>>
+  // Already-applied state; rendered as applied, nothing is emitted for it.
+  initialLookup?: LocalListLookup
+  initialValues?: unknown[]
 }>()
 
 const emit = defineEmits<{
@@ -174,8 +177,8 @@ const { t } = useLocale()
 const dropdownWrapper = ref<HTMLDivElement | null>(null)
 const showDropdown = ref(false)
 const searchText = ref('')
-const lookup = ref<LocalListLookup>('in')
-const selected = ref<Set<unknown>>(new Set())
+const lookup = ref<LocalListLookup>(props.initialLookup || 'in')
+const selected = ref<Set<unknown>>(new Set(props.initialValues ?? []))
 
 // Distinct values for this column, derived from the full data set.
 // Computed lazily: only evaluated while the dropdown is open (where it is read).

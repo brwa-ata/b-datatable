@@ -18,8 +18,9 @@ npm run type-check   # vue-tsc --noEmit
 npm run format       # prettier on src/
 ```
 
-There is no test suite. To verify a change, run `type-check` and `lint`, then try it in the playground
-(`src/App.vue`).
+There is no test suite. To verify a change, run `type-check` and `lint`, then try it in the playground:
+`src/App.vue` talks to a real backend (token in `.env.local`); `/?demo=local` (`src/demo/LocalDemo.vue`)
+uses generated rows and needs no backend.
 
 Release flow (from README): bump only the PATCH version in `package.json`, run `npm run build:lib`, then commit
 `dist/` together with the source. A source change without a rebuilt `dist/` never reaches consumers.
@@ -41,10 +42,20 @@ Release flow (from README): bump only the PATCH version in `package.json`, run `
     `date` relies on the optional peer dependency `b-date-input`, which is kept external in the lib build.
   - `components/filterLocal/*` and `localFilter.ts` are client-side, used when `localFilter` is set. Each active
     filter is compiled to a predicate once, and `tableItems` filters `apiData.results` in memory.
-- **Filter persistence** (`storeFiltersInLocalStorage`): each `apply*Filter` in `BDatatable` stores the exact object
-  it emits under `<tableHeaderLocalStorageName>_filters`. On creation (before the host's `onMounted`) these are
-  restored into the inputs and emitted once as `filters:restored`. Column visibility and order use the same name
-  and its `_order` suffix. When you add a filter type, wire it into storing, restoring and reset as well.
+- **Filter state**: `storedFilters` (backend filters, keyed by `header.column`, each the exact object last emitted)
+  and `localFilters` (keyed by `header.key`) in `BDatatable` are the source of truth. Filter inputs only take
+  `initial*` props and are keyed by `filterEpoch`: to change filters from outside an input (clear filters, saved views,
+  reset, URL) update the state and bump `filterEpoch` so the inputs remount. Bulk changes go through
+  `emitFiltersChange`, which emits `update:filters` or, if the host has no listener, replays per-filter events.
+  When you add a filter type, wire it into the state, the filtered-columns badge (`filteredKeys`), sanitizing, restoring and reset.
+- **Persistence**: everything is stored under `tableHeaderLocalStorageName` plus a suffix (`''` hidden columns,
+  `_order`, `_widths`, `_filters`, `_views`). `filters:restored` is emitted from setup (before the
+  host's `onMounted`). With `syncFiltersWithUrl` the URL param overrides localStorage on load.
+- **BTable helpers for custom header rows**: pinned columns, widths and sort/keyboard attributes are computed in
+  `BTable` and handed to `BDatatable`'s `#headers` / `#footer` slots as `getHeaderAttrs` / `getCellAttrs` /
+  `getLeadAttrs`. Any new cell `BDatatable` renders in those rows must bind them, or pinning breaks. Styles that
+  apply to such cells live in BTable's non-scoped `<style>` block. Column order for anything drawn beside the
+  table comes from `pinOrder` (`components/columns.ts`).
 - **i18n** (`src/i18n.ts`) has no dependencies on purpose. It supports `en`, `ckb` and `ar`, and `ckb`/`ar` make the
   table RTL. It resolves values in this order: component props, then the parent b-datatable component (via
   provide/inject: `provideLocale` in `BTable`/`BDatatable`, `useLocale` in filters), then the plugin options,

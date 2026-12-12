@@ -10,6 +10,7 @@
       'b__border-table': borderConfig.table,
       'b__hover-enabled': props.hover,
       'b__virtual-scroll-enabled': isVirtualScrollEnabled,
+      b__resizing: resizingKey !== null,
       [`b__density-${props.density}`]: true,
       [`b__theme-${props.theme}`]: true,
     }"
@@ -39,14 +40,24 @@
         <TimesCircleIcon />
       </span>
     </div>
-    <table class="b__table">
+    <table
+      ref="tableRef"
+      class="b__table"
+    >
       <thead :class="{ 'b__thead-disabled': props.loading }">
         <slot
           name="headers"
-          :columns="props.headers"
+          :columns="orderedHeaders"
           :is-sorted="isSorted"
           :get-sort-icon="getSortIcon"
+          :get-sort-index="getSortIndex"
           :get-header-classes="getHeaderClasses"
+          :get-header-attrs="getHeaderAttrs"
+          :get-cell-attrs="getCellAttrs"
+          :get-lead-attrs="getLeadAttrs"
+          :is-resizable="isResizable"
+          :start-resize="startResize"
+          :reset-column-width="resetColumnWidth"
           :toggle-sort="toggleSort"
           :is-all-checked="isAllChecked"
           :is-indeterminate="isIndeterminate"
@@ -56,10 +67,12 @@
             <th
               v-if="props.showExpand"
               class="b__expand-th"
+              v-bind="getLeadAttrs('expand')"
             />
             <th
               v-if="props.showSelect"
               class="b__select-th"
+              v-bind="getLeadAttrs('select')"
             >
               <input
                 type="checkbox"
@@ -71,11 +84,10 @@
               />
             </th>
             <th
-              v-for="header in props.headers"
+              v-for="header in orderedHeaders"
               :key="header.key"
-              v-bind="header.headerProps"
-              :class="{ b__sortable: header.sortable }"
-              @click="header.sortable ? toggleSort(header.key) : null"
+              v-bind="headerBindings(header)"
+              @click="header.sortable ? toggleSort(header.key, $event) : null"
             >
               <div
                 class="b__header-content"
@@ -103,8 +115,24 @@
                     v-else
                     class="b__sort-icon-inactive"
                   />
+                  <span
+                    v-if="getSortIndex(header.key)"
+                    class="b__sort-index"
+                  >
+                    {{ getSortIndex(header.key) }}
+                  </span>
                 </span>
               </div>
+              <span
+                v-if="isResizable(header)"
+                class="b__resize-handle"
+                role="separator"
+                aria-orientation="vertical"
+                :aria-label="t('resizeColumn')"
+                @pointerdown="startResize($event, header.key)"
+                @click.stop
+                @dblclick.stop="resetColumnWidth(header.key)"
+              />
             </th>
           </tr>
         </slot>
@@ -123,7 +151,10 @@
           </td>
         </tr>
       </thead>
-      <tbody :class="{ 'b__tbody-disabled': props.loading }">
+      <tbody
+        :class="{ 'b__tbody-disabled': props.loading }"
+        @keydown="onBodyKeydown"
+      >
         <template v-if="props.loading && !props.items.length">
           <tr>
             <td
@@ -139,7 +170,33 @@
           </tr>
         </template>
 
-        <template v-else-if="processedItems.length">
+        <template v-else-if="props.error && !props.loading">
+          <tr>
+            <td
+              :colspan="props.headers.length + leadingColCount"
+              class="b__state-cell"
+            >
+              <slot
+                name="error"
+                :error="props.error"
+                :retry="retry"
+              >
+                <div class="b__state b__state--error">
+                  <span>{{ typeof props.error === 'string' ? props.error : t('loadFailed') }}</span>
+                  <button
+                    type="button"
+                    class="b__state-btn"
+                    @click="retry"
+                  >
+                    {{ t('retry') }}
+                  </button>
+                </div>
+              </slot>
+            </td>
+          </tr>
+        </template>
+
+        <template v-else-if="displayRows.length">
           <!-- Virtual scroll spacer (top) -->
           <tr
             v-if="isVirtualScrollEnabled && virtualScrollState.startIndex > 0"
@@ -157,98 +214,233 @@
 
           <!-- Rendered rows (virtual or all) -->
           <template
-            v-for="(item, index) in visibleItems"
-            :key="getItemIndex(index)"
+            v-for="(row, offset) in visibleRows"
+            :key="row.key"
           >
+            <!-- group row (groupBy) -->
             <tr
-              v-bind="resolveRowProps(item, getItemIndex(index))"
-              :class="resolveRowClass(item, getItemIndex(index))"
-              @click="onRowClick($event, item)"
-              @dblclick="onRowDblClick($event, item)"
+              v-if="row.type === 'group'"
+              class="b__group-row"
+              :class="{ 'b__row--active': activeRow === rowPosition(offset) }"
+              :data-b-row="rowPosition(offset)"
+              :tabindex="rowTabindex(offset)"
+              :aria-expanded="!row.collapsed"
+              @click="toggleGroup(row.groupKey, rowPosition(offset))"
             >
               <td
-                v-if="props.showExpand"
-                class="b__expand-td"
+                :colspan="groupLabelSpan + leadingColCount"
+                class="b__group-label-cell"
               >
-                <button
-                  class="b__expand-btn"
-                  :class="{ 'b__expand-btn--expanded': isRowExpanded(item) }"
-                  type="button"
-                  :aria-label="t('expandRow')"
-                  :aria-expanded="isRowExpanded(item)"
-                  @click="toggleExpand(item)"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    color="currentColor"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
+                <div class="b__group-label">
+                  <span
+                    class="b__group-chevron"
+                    :class="{ 'b__group-chevron--open': !row.collapsed }"
+                    aria-hidden="true"
                   >
-                    <path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18"></path>
-                  </svg>
-                </button>
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18"></path>
+                    </svg>
+                  </span>
+                  <slot
+                    name="group-header"
+                    :value="row.value"
+                    :items="row.items"
+                    :count="row.items.length"
+                    :collapsed="row.collapsed"
+                  >
+                    <span class="b__group-title">{{ groupTitle }}:</span>
+                    <span class="b__group-value">{{ formatGroupValue(row.value) }}</span>
+                  </slot>
+                  <span class="b__group-count">{{ row.items.length.toLocaleString() }}</span>
+                </div>
               </td>
               <td
-                v-if="props.showSelect"
-                class="b__select-td"
-              >
-                <input
-                  :id="`b__table-checkbox-${item[props.itemKey]}`"
-                  type="checkbox"
-                  class="b__select-checkbox"
-                  :aria-label="t('selectRow')"
-                  :checked="checkedRows.includes(item)"
-                  @change="toggleRowCheck(item)"
-                />
-              </td>
-              <td
-                v-for="header in props.headers"
+                v-for="header in groupTotalHeaders"
                 :key="header.key"
-                v-bind="header.cellProps"
+                v-bind="getCellAttrs(header)"
                 :style="header.align ? { textAlign: header.align } : undefined"
               >
-                <slot
-                  :name="`item.${header.key}`"
-                  :item="item"
-                  :index="getItemIndex(index)"
-                  :value="getCellValue(item, header.key)"
-                >
-                  {{ getCellValue(item, header.key) }}
-                </slot>
+                <template v-if="header.groupTotal">{{ formatAggregate(aggregate(header, row.items)) }}</template>
               </td>
             </tr>
-            <tr
-              v-if="props.showExpand && isRowExpanded(item)"
-              class="b__expanded-row"
-            >
-              <td
-                :colspan="props.headers.length + leadingColCount"
-                class="b__expanded-row-cell"
+
+            <template v-else>
+              <tr
+                v-bind="resolveRowProps(row.item, row.index)"
+                :class="[
+                  resolveRowClass(row.item, row.index),
+                  {
+                    'b__row--active': activeRow === rowPosition(offset),
+                    'b__row--selected': props.showSelect && checkedSet.has(row.item),
+                  },
+                ]"
+                :data-b-row="rowPosition(offset)"
+                :tabindex="rowTabindex(offset)"
+                :aria-selected="props.showSelect ? checkedSet.has(row.item) : undefined"
+                @click="onRowClick($event, row.item, rowPosition(offset), row.index)"
+                @dblclick="onRowDblClick($event, row.item, row.index)"
               >
-                <slot
-                  name="b-expanded-row"
-                  :item="item"
-                  :index="getItemIndex(index)"
-                />
-              </td>
-            </tr>
+                <td
+                  v-if="props.showExpand"
+                  class="b__expand-td"
+                  v-bind="getLeadAttrs('expand')"
+                >
+                  <button
+                    class="b__expand-btn"
+                    :class="{ 'b__expand-btn--expanded': isRowExpanded(row.item) }"
+                    type="button"
+                    tabindex="-1"
+                    :aria-label="t('expandRow')"
+                    :aria-expanded="isRowExpanded(row.item)"
+                    @click="toggleExpand(row.item)"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      color="currentColor"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M9.00005 6C9.00005 6 15 10.4189 15 12C15 13.5812 9 18 9 18"></path>
+                    </svg>
+                  </button>
+                </td>
+                <td
+                  v-if="props.showSelect"
+                  class="b__select-td"
+                  v-bind="getLeadAttrs('select')"
+                >
+                  <input
+                    :id="`b__table-checkbox-${row.item[props.itemKey]}`"
+                    type="checkbox"
+                    class="b__select-checkbox"
+                    tabindex="-1"
+                    :aria-label="t('selectRow')"
+                    :checked="checkedRows.includes(row.item)"
+                    @change="toggleRowCheck(row.item)"
+                  />
+                </td>
+                <td
+                  v-for="header in orderedHeaders"
+                  :key="header.key"
+                  v-bind="bodyCellBindings(header)"
+                  :style="header.align ? { textAlign: header.align } : undefined"
+                  @mouseenter="onCellEnter($event, row.item, header.key)"
+                  @mouseleave="onCellLeave(row.item, header.key)"
+                >
+                  <input
+                    v-if="isEditing(row.item, header.key)"
+                    v-model="editing.draft"
+                    class="b__cell-editor"
+                    :type="header.editable === 'number' ? 'number' : 'text'"
+                    :aria-label="header.title"
+                    @keydown.enter.prevent="commitEdit"
+                    @keydown.esc.prevent="cancelEdit"
+                    @keydown.tab="commitEdit"
+                    @blur="commitEdit"
+                    @click.stop
+                    @dblclick.stop
+                  />
+                  <slot
+                    v-else
+                    :name="`item.${header.key}`"
+                    :item="row.item"
+                    :index="row.index"
+                    :value="getCellValue(row.item, header.key)"
+                  >
+                    {{ getCellValue(row.item, header.key) }}
+                  </slot>
+                  <button
+                    v-if="isCopyTarget(row.item, header.key)"
+                    type="button"
+                    class="b__cell-copy"
+                    :class="{ 'b__cell-copy--done': isCopied(row.item, header.key) }"
+                    tabindex="-1"
+                    :title="isCopied(row.item, header.key) ? t('copied') : t('copy')"
+                    :aria-label="isCopied(row.item, header.key) ? t('copied') : t('copy')"
+                    @click.stop="onCopyClick($event, row.item, header.key)"
+                    @dblclick.stop
+                  >
+                    <svg
+                      v-if="isCopied(row.item, header.key)"
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path d="M5 13l4 4L19 7"></path>
+                    </svg>
+                    <svg
+                      v-else
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      width="14"
+                      height="14"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect
+                        x="9"
+                        y="9"
+                        width="12"
+                        height="12"
+                        rx="2"
+                      ></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                  </button>
+                </td>
+              </tr>
+              <tr
+                v-if="props.showExpand && isRowExpanded(row.item)"
+                class="b__expanded-row"
+              >
+                <td
+                  :colspan="props.headers.length + leadingColCount"
+                  class="b__expanded-row-cell"
+                >
+                  <slot
+                    name="b-expanded-row"
+                    :item="row.item"
+                    :index="row.index"
+                  />
+                </td>
+              </tr>
+            </template>
           </template>
 
           <!-- Virtual scroll spacer (bottom) -->
           <tr
-            v-if="isVirtualScrollEnabled && virtualScrollState.endIndex < processedItems.length"
+            v-if="isVirtualScrollEnabled && virtualScrollState.endIndex < displayRows.length"
             class="b__virtual-spacer"
           >
             <td
               :colspan="props.headers.length + leadingColCount"
               :style="{
-                height: (processedItems.length - virtualScrollState.endIndex) * currentRowHeight + 'px',
+                height: (displayRows.length - virtualScrollState.endIndex) * currentRowHeight + 'px',
                 padding: 0,
                 border: 'none',
               }"
@@ -268,16 +460,22 @@
         </template>
       </tbody>
       <tfoot>
-        <slot name="footer"></slot>
+        <slot
+          name="footer"
+          :columns="orderedHeaders"
+          :get-cell-attrs="getCellAttrs"
+          :get-lead-attrs="getLeadAttrs"
+        ></slot>
       </tfoot>
     </table>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, mergeProps } from 'vue'
 import { SearchIcon, TimesCircleIcon, SortIcon, SortUpIcon, SortDownIcon } from './icons'
 import { provideLocale } from '../i18n'
+import { pinOrder } from './columns'
 
 const props = defineProps({
   headers: { type: Array, required: true, default: () => [] },
@@ -314,9 +512,22 @@ const props = defineProps({
   showSelect: { type: Boolean, default: false },
   // When true, a single click on a cell copies its displayed text to the clipboard (with a flash animation)
   copyOnCellClick: { type: Boolean, default: false },
-  // The sorted column to show as already sorted, e.g. { column: 'id', direction: 'desc' }.
-  // BDatatable feeds its restored sort through here; null clears the indicator.
+  // The sort to show as already applied, e.g. { column: 'id', direction: 'desc' }, or with
+  // several columns { sortBy: [{ column, direction }, ...] }. BDatatable feeds its restored
+  // sort through here; null clears the indicator.
   initialSort: { type: Object, default: null },
+  // Shift+click a header to add it as a further sort column instead of replacing the sort.
+  multiSort: { type: Boolean, default: false },
+  // Drag a header's edge to resize its column (a header's own `resizable` wins).
+  resizableColumns: { type: Boolean, default: false },
+  // Column widths in px by header key, e.g. restored from storage; resizing emits `update:column-widths`.
+  columnWidths: { type: Object, default: null },
+  // Arrow keys move between rows; Enter clicks, Space selects, Left/Right collapse/expand.
+  keyboardNavigation: { type: Boolean, default: true },
+  // Group the rows by this header key, with a collapsible row (and optional totals) per group.
+  groupBy: { type: String, default: null },
+  // Show an error in place of the rows: a message string, or true for the built-in one.
+  error: { type: [String, Boolean], default: null },
   // 'en' | 'ckb' | 'ar'. Left unset, BTable follows the BDatatable around it (or the plugin option).
   locale: { type: String, default: null },
   // 'ltr' | 'rtl'. Left unset, it follows the locale.
@@ -329,12 +540,16 @@ const { t, dir } = provideLocale(() => ({ locale: props.locale, dir: props.dir, 
 
 const emit = defineEmits([
   'update:sort',
+  'update:sort-state',
   'update:currentItems',
   'update:expanded',
   'row:expand',
   'update:checked',
+  'update:column-widths',
+  'update:cell',
   'click:row',
   'db-click:row',
+  'click:retry',
 ])
 
 const borderConfig = computed(() => ({
@@ -345,19 +560,57 @@ const borderConfig = computed(() => ({
   ...props.border,
 }))
 
-// Store sort state for each column: null (no sort), 'asc', or 'desc'
-const sortState = ref({})
+// ============================================
+// Column order (pinned columns first / last)
+// ============================================
+// A pinned column has to sit at the edge it sticks to, or it would slide over the
+// columns between it and that edge. The rest keep the order they were given in.
+const orderedHeaders = computed(() => pinOrder(props.headers))
+
+// ============================================
+// Sort (single, or several columns with multiSort)
+// ============================================
+// Sorted columns in priority order: [{ column: headerKey, direction: 'asc' | 'desc' }].
+const sortBy = ref([])
+
+// Direction by header key, for the templates.
+const sortState = computed(() => Object.fromEntries(sortBy.value.map((s) => [s.column, s.direction])))
+
+function normalizeSort(val) {
+  if (!val) return []
+  if (Array.isArray(val.sortBy) && val.sortBy.length) {
+    return val.sortBy
+      .filter((s) => s?.column && (s.direction === 'asc' || s.direction === 'desc'))
+      .map((s) => ({ column: s.column, direction: s.direction }))
+  }
+  return val.column && val.direction ? [{ column: val.column, direction: val.direction }] : []
+}
 
 // Follow `initialSort` rather than reading it once: BDatatable rewrites it when a
-// stored sort is restored on load and clears it when the reset button is pressed.
-// A click on a header sets the same value here first, so this only ever re-applies.
+// stored sort is restored on load, when a saved view is applied, and clears it when
+// the reset button is pressed. A click on a header sets the same value here first,
+// so this only ever re-applies.
 watch(
   () => props.initialSort,
   (val) => {
-    sortState.value = val?.column && val?.direction ? { [val.column]: val.direction } : {}
+    sortBy.value = normalizeSort(val)
   },
-  { immediate: true },
+  { immediate: true, deep: true },
 )
+
+/** `'-input_date,branch__name'`: Django's `ordering`, with dot keys turned into lookups. */
+function toOrdering(list) {
+  return list.map((s) => `${s.direction === 'desc' ? '-' : ''}${String(s.column).replaceAll('.', '__')}`).join(',')
+}
+
+function sortPayload(list) {
+  return {
+    column: list[0]?.column ?? null,
+    direction: list[0]?.direction ?? null,
+    sortBy: list.map((s) => ({ ...s })),
+    ordering: toOrdering(list),
+  }
+}
 
 // Expanded rows
 const expandedRows = ref([])
@@ -380,6 +633,8 @@ function toggleExpand(item) {
 }
 // Checked rows (selection)
 const checkedRows = ref([])
+// Constant-time lookup for the per-row "selected" class.
+const checkedSet = computed(() => new Set(checkedRows.value))
 
 const isAllChecked = computed(
   () => processedItems.value.length > 0 && checkedRows.value.length === processedItems.value.length,
@@ -416,8 +671,18 @@ function toggleAllChecked() {
   emit('update:checked', [...checkedRows.value])
 }
 
+/** Unchecks every row (BDatatable's bulk action bar calls this). */
+function clearChecked() {
+  if (!checkedRows.value.length) return
+  checkedRows.value.forEach((item) => {
+    item.is_checked = false
+  })
+  checkedRows.value = []
+  emit('update:checked', [])
+}
+
 // ============================================
-// Row click / double-click + click-to-copy
+// Row click / double-click
 // ============================================
 // A double-click also fires two `click` events, so the single-click emit is
 // deferred; a `dblclick` cancels the pending single click.
@@ -425,7 +690,7 @@ const CLICK_DELAY = 220
 let rowClickTimer = null
 
 // True when the click originated from (or inside) an interactive control, so we
-// skip row events and copy for checkboxes, expand/action buttons, links, etc.
+// skip row events and editing for checkboxes, expand/action buttons, links, etc.
 function isInteractiveTarget(el, boundary) {
   let node = el
   while (node && node !== boundary) {
@@ -440,21 +705,33 @@ function isInteractiveTarget(el, boundary) {
   return false
 }
 
-function onRowClick(event, item) {
+function onRowClick(event, item, position, index) {
   if (isInteractiveTarget(event.target, event.currentTarget)) return
-
-  // Capture the clicked cell now; the actual work runs after the dblclick window.
-  const cell = event.target.closest ? event.target.closest('td') : null
+  activeRow.value = position
 
   if (rowClickTimer) clearTimeout(rowClickTimer)
+  rowClickTimer = null
+
+  // A click on an editable cell edits it right away instead of reaching the host.
+  const header = editableHeaderAt(event.target)
+  if (header) {
+    startEdit(item, header, index)
+    return
+  }
+
   rowClickTimer = setTimeout(() => {
     rowClickTimer = null
     emit('click:row', item)
-    if (props.copyOnCellClick && cell) copyCell(cell)
   }, CLICK_DELAY)
 }
 
-function onRowDblClick(event, item) {
+function editableHeaderAt(target) {
+  const cell = target.closest ? target.closest('td[data-b-col]') : null
+  const header = cell ? headerByKey.value.get(cell.getAttribute('data-b-col')) : null
+  return header?.editable ? header : null
+}
+
+function onRowDblClick(event, item, index) {
   if (isInteractiveTarget(event.target, event.currentTarget)) return
 
   // Cancel the pending single-click so only the double-click event fires.
@@ -462,23 +739,66 @@ function onRowDblClick(event, item) {
     clearTimeout(rowClickTimer)
     rowClickTimer = null
   }
+
+  // Editable cells already opened their editor on the first click.
+  const header = editableHeaderAt(event.target)
+  if (header) {
+    if (!isEditing(item, header.key)) startEdit(item, header, index)
+    return
+  }
   emit('db-click:row', item)
 }
 
-function copyCell(cell) {
-  const text = (cell.innerText || '').trim()
-  if (!text) return
-  copyToClipboard(text)
-  flashCell(cell)
+// ============================================
+// Copy button (`copyOnCellClick`)
+// ============================================
+// Hovering a cell for COPY_HOVER_DELAY shows a copy button in it; clicking the
+// button copies the cell's text and swaps the icon for a check for COPIED_MS.
+// Only one cell has the button at a time.
+const COPY_HOVER_DELAY = 300
+const COPIED_MS = 1500
+const copyTarget = ref(null) // { item, key }
+const copiedTarget = ref(null) // { item, key }
+let copyHoverTimer = null
+let copiedTimer = null
+
+const sameCell = (target, item, key) => target !== null && target.item === item && target.key === key
+
+function isCopyTarget(item, key) {
+  return sameCell(copyTarget.value, item, key) && !isEditing(item, key)
 }
 
-// Restart-safe flash: clears any in-flight animation timer stored on the node.
-function flashCell(cell) {
-  cell.classList.remove('b__cell-copied')
-  void cell.offsetWidth // force reflow so the animation replays on rapid re-clicks
-  cell.classList.add('b__cell-copied')
-  clearTimeout(cell._copyTimer)
-  cell._copyTimer = setTimeout(() => cell.classList.remove('b__cell-copied'), 500)
+function isCopied(item, key) {
+  return sameCell(copiedTarget.value, item, key)
+}
+
+function onCellEnter(event, item, key) {
+  if (!props.copyOnCellClick) return
+  clearTimeout(copyHoverTimer)
+  const cell = event.currentTarget
+  copyHoverTimer = setTimeout(() => {
+    copyHoverTimer = null
+    // Nothing to copy in an empty cell.
+    if ((cell.innerText || '').trim()) copyTarget.value = { item, key }
+  }, COPY_HOVER_DELAY)
+}
+
+function onCellLeave(item, key) {
+  if (!props.copyOnCellClick) return
+  clearTimeout(copyHoverTimer)
+  copyHoverTimer = null
+  if (sameCell(copyTarget.value, item, key)) copyTarget.value = null
+}
+
+function onCopyClick(event, item, key) {
+  const cell = event.currentTarget.closest('td')
+  // The button is icon-only, so the cell's text is the value as it is displayed.
+  const text = (cell?.innerText || '').trim()
+  if (!text) return
+  copyToClipboard(text)
+  copiedTarget.value = { item, key }
+  clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => (copiedTarget.value = null), COPIED_MS)
 }
 
 async function copyToClipboard(text) {
@@ -510,6 +830,7 @@ const searchQuery = ref('')
 
 // Virtual scroll state
 const wrapperRef = ref(null)
+const tableRef = ref(null)
 const virtualScrollState = ref({
   startIndex: 0,
   endIndex: 0,
@@ -551,6 +872,13 @@ function getSortIcon(columnKey) {
   return { component: SortIcon, class: 'b__sort-icon-inactive' }
 }
 
+/** 1-based priority of a sorted column, only when more than one column is sorted. */
+function getSortIndex(columnKey) {
+  if (sortBy.value.length < 2) return null
+  const index = sortBy.value.findIndex((s) => s.column === columnKey)
+  return index === -1 ? null : index + 1
+}
+
 // Helper function to get header classes for a column
 function getHeaderClasses(column) {
   return {
@@ -558,44 +886,46 @@ function getHeaderClasses(column) {
   }
 }
 
-function toggleSort(columnKey) {
-  const currentState = sortState.value[columnKey]
+function toggleSort(columnKey, event) {
+  // The click that ends a column resize lands on the header too: it is not a sort.
+  if (Date.now() - lastResizeEnd < 250) return
 
-  // Reset all other columns
-  Object.keys(sortState.value).forEach((key) => {
-    if (key !== columnKey) {
-      sortState.value[key] = null
+  const current = sortState.value[columnKey]
+  // Cycle through: none -> asc -> desc -> none
+  const next = !current ? 'asc' : current === 'asc' ? 'desc' : null
+
+  let list
+  if (props.multiSort && event?.shiftKey) {
+    // Shift+click: change this column in place, or add it as the lowest priority.
+    if (current) {
+      list = next
+        ? sortBy.value.map((s) => (s.column === columnKey ? { column: columnKey, direction: next } : s))
+        : sortBy.value.filter((s) => s.column !== columnKey)
+    } else {
+      list = [...sortBy.value, { column: columnKey, direction: 'asc' }]
     }
-  })
-
-  // Cycle through: null -> asc -> desc -> null
-  if (currentState === null || currentState === undefined) {
-    sortState.value[columnKey] = 'asc'
-  } else if (currentState === 'asc') {
-    sortState.value[columnKey] = 'desc'
   } else {
-    sortState.value[columnKey] = null
-    columnKey = null
+    list = next ? [{ column: columnKey, direction: next }] : []
   }
+
+  sortBy.value = list
+  emit('update:sort-state', sortPayload(list))
 
   // Emit the sort event to parent (for remote sorting)
   if (!props.localSort) {
-    emit('update:sort', {
-      column: columnKey,
-      direction: sortState.value[columnKey],
-    })
+    emit('update:sort', sortPayload(list))
   }
 }
 
 // Resolve a header key against an item, supporting dot-notation paths (e.g. "branch.name").
 function getCellValue(item, key) {
-  if (item == null || key == null) return undefined
+  if (item === null || item === undefined || key === null || key === undefined) return undefined
   if (key in item) return item[key]
-  // `== null` stops at undefined too: once one link is missing (a row with no
-  // `location` under "location.city.name") the next would read off undefined
+  // Stop at undefined too: once one link is missing (a row with no `location`
+  // under "location.city.name") the next would read off undefined
   return String(key)
     .split('.')
-    .reduce((acc, part) => (acc == null ? undefined : acc[part]), item)
+    .reduce((acc, part) => (acc === null || acc === undefined ? undefined : acc[part]), item)
 }
 
 // Computed property for filtered items (search)
@@ -616,49 +946,37 @@ const filteredItems = computed(() => {
   })
 })
 
-// Computed property for sorted items (local sort)
+function compareValues(aValue, bValue) {
+  // Empty values sink to the bottom whatever the direction
+  const aEmpty = aValue === null || aValue === undefined
+  const bEmpty = bValue === null || bValue === undefined
+  if (aEmpty || bEmpty) return aEmpty === bEmpty ? 0 : aEmpty ? 1 : -1
+
+  const aNum = Number(aValue)
+  const bNum = Number(bValue)
+  if (!isNaN(aNum) && !isNaN(bNum)) return aNum - bNum
+  return String(aValue).localeCompare(String(bValue))
+}
+
+// Computed property for sorted items (local sort): each sorted column breaks the
+// ties left by the ones before it.
 const sortedItems = computed(() => {
-  if (!props.localSort) {
+  if (!props.localSort || !sortBy.value.length) {
     return filteredItems.value
   }
 
-  // Find the active sort column
-  const sortColumn = Object.keys(sortState.value).find(
-    (key) => sortState.value[key] !== null && sortState.value[key] !== undefined,
-  )
-
-  if (!sortColumn) {
-    return filteredItems.value
-  }
-
-  const direction = sortState.value[sortColumn]
-  const items = [...filteredItems.value]
-
-  items.sort((a, b) => {
-    const aValue = getCellValue(a, sortColumn)
-    const bValue = getCellValue(b, sortColumn)
-
-    // Handle null/undefined values
-    if (aValue === null || aValue === undefined) return 1
-    if (bValue === null || bValue === undefined) return -1
-
-    // Determine if values are numbers
-    const aNum = Number(aValue)
-    const bNum = Number(bValue)
-    const isNumeric = !isNaN(aNum) && !isNaN(bNum)
-
-    let comparison = 0
-
-    if (isNumeric) {
-      comparison = aNum - bNum
-    } else {
-      comparison = String(aValue).localeCompare(String(bValue))
+  const criteria = sortBy.value
+  return [...filteredItems.value].sort((a, b) => {
+    for (const { column, direction } of criteria) {
+      const aValue = getCellValue(a, column)
+      const bValue = getCellValue(b, column)
+      const comparison = compareValues(aValue, bValue)
+      if (comparison === 0) continue
+      const emptyInvolved = aValue === null || aValue === undefined || bValue === null || bValue === undefined
+      return direction === 'asc' || emptyInvolved ? comparison : -comparison
     }
-
-    return direction === 'asc' ? comparison : -comparison
+    return 0
   })
-
-  return items
 })
 
 // Final processed items (after search and sort)
@@ -666,13 +984,110 @@ const processedItems = computed(() => {
   return sortedItems.value
 })
 
+// ============================================
+// Grouping (groupBy)
+// ============================================
+// The body renders `displayRows`: item rows, plus one group row ahead of each group
+// when `groupBy` is set. Virtual scroll and keyboard navigation both count in rows of
+// this list, so a group row takes a slot like any other row.
+const collapsedGroups = ref(new Set())
+
+watch(
+  () => props.groupBy,
+  () => {
+    collapsedGroups.value = new Set()
+  },
+)
+
+const headerByKey = computed(() => new Map(props.headers.map((header) => [header.key, header])))
+
+const groupTitle = computed(() => headerByKey.value.get(props.groupBy)?.title ?? props.groupBy)
+
+const displayRows = computed(() => {
+  const items = processedItems.value
+  if (!props.groupBy) {
+    return items.map((item, index) => ({ type: 'item', key: `i:${index}`, item, index }))
+  }
+
+  // Groups keep the order their first row has, so sorting by the grouped column
+  // orders the groups too.
+  const groups = new Map()
+  items.forEach((item, index) => {
+    const value = getCellValue(item, props.groupBy)
+    const groupKey = value === null || value === undefined ? '' : String(value)
+    let group = groups.get(groupKey)
+    if (!group) {
+      group = { value, rows: [] }
+      groups.set(groupKey, group)
+    }
+    group.rows.push({ type: 'item', key: `i:${index}`, item, index })
+  })
+
+  const rows = []
+  for (const [groupKey, group] of groups) {
+    const collapsed = collapsedGroups.value.has(groupKey)
+    rows.push({
+      type: 'group',
+      key: `g:${groupKey}`,
+      groupKey,
+      value: group.value,
+      items: group.rows.map((row) => row.item),
+      collapsed,
+    })
+    if (!collapsed) rows.push(...group.rows)
+  }
+  return rows
+})
+
+function toggleGroup(groupKey, position) {
+  const next = new Set(collapsedGroups.value)
+  if (next.has(groupKey)) next.delete(groupKey)
+  else next.add(groupKey)
+  collapsedGroups.value = next
+  if (position !== undefined) activeRow.value = position
+}
+
+// The group label spans every column up to the first one that shows a total.
+const groupLabelSpan = computed(() => {
+  const firstTotal = orderedHeaders.value.findIndex((header) => header.groupTotal)
+  return firstTotal === -1 ? orderedHeaders.value.length : Math.max(firstTotal, 1)
+})
+
+const groupTotalHeaders = computed(() => orderedHeaders.value.slice(groupLabelSpan.value))
+
+function formatGroupValue(value) {
+  return value === null || value === undefined || value === '' ? '—' : value
+}
+
+function aggregate(header, items) {
+  const total = header.groupTotal
+  if (typeof total === 'function') return total(items)
+  if (total === 'count') return items.length
+
+  const numbers = items.map((item) => Number(getCellValue(item, header.key))).filter((n) => !Number.isNaN(n))
+  if (!numbers.length) return null
+  switch (total) {
+    case 'sum':
+      return numbers.reduce((acc, n) => acc + n, 0)
+    case 'avg':
+      return numbers.reduce((acc, n) => acc + n, 0) / numbers.length
+    case 'min':
+      return Math.min(...numbers)
+    case 'max':
+      return Math.max(...numbers)
+    default:
+      return null
+  }
+}
+
+function formatAggregate(value) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'number') return value.toLocaleString('en-us', { maximumFractionDigits: 2 })
+  return value
+}
+
 // Number of leading fixed columns (expand + select)
 const leadingColCount = computed(() => (props.showExpand ? 1 : 0) + (props.showSelect ? 1 : 0))
-
-// Index of a rendered row inside the full item list (offset when virtual scrolling)
-function getItemIndex(index) {
-  return isVirtualScrollEnabled.value ? virtualScrollState.value.startIndex + index : index
-}
 
 // Attributes bound on a body row, resolved per row when `rowProps` is a function
 function resolveRowProps(item, index) {
@@ -686,15 +1101,402 @@ function resolveRowClass(item, index) {
 }
 
 // ============================================
-// Virtual scroll logic (must be after processedItems)
+// Pinned columns (header `fixed: 'start' | 'end'`)
+// ============================================
+// Each pinned cell is `position: sticky` with an inline offset equal to the widths
+// of the pinned cells between it and its edge. Those widths are only known once
+// rendered, so they are measured from the first header row and re-measured whenever
+// a header cell changes size (content, resizing, density, a column shown or hidden).
+const pinOffsets = ref({})
+const leadOffsets = ref({})
+
+const hasStartPins = computed(() => orderedHeaders.value.some((header) => header.fixed === 'start'))
+const hasPins = computed(() => orderedHeaders.value.some((header) => header.fixed))
+
+const lastStartPin = computed(() => [...orderedHeaders.value].reverse().find((h) => h.fixed === 'start')?.key)
+const firstEndPin = computed(() => orderedHeaders.value.find((h) => h.fixed === 'end')?.key)
+
+function headerRowCells() {
+  const row = tableRef.value?.querySelector('thead > tr')
+  return row ? [...row.children] : []
+}
+
+function sameOffsets(a, b) {
+  const aKeys = Object.keys(a)
+  return aKeys.length === Object.keys(b).length && aKeys.every((key) => a[key] === b[key])
+}
+
+function measurePins() {
+  if (!hasPins.value) {
+    if (Object.keys(pinOffsets.value).length) pinOffsets.value = {}
+    if (Object.keys(leadOffsets.value).length) leadOffsets.value = {}
+    return
+  }
+  const cells = headerRowCells()
+  const width = (cell) => cell.getBoundingClientRect().width
+  const offsets = {}
+  const leads = {}
+
+  let start = 0
+  for (const cell of cells) {
+    const lead = cell.getAttribute('data-b-lead')
+    const key = cell.getAttribute('data-b-key')
+    if (lead && hasStartPins.value) {
+      leads[lead] = start
+      start += width(cell)
+    } else if (key && headerByKey.value.get(key)?.fixed === 'start') {
+      offsets[key] = start
+      start += width(cell)
+    }
+  }
+
+  let end = 0
+  for (const cell of [...cells].reverse()) {
+    const key = cell.getAttribute('data-b-key')
+    if (key && headerByKey.value.get(key)?.fixed === 'end') {
+      offsets[key] = end
+      end += width(cell)
+    }
+  }
+
+  if (!sameOffsets(offsets, pinOffsets.value)) pinOffsets.value = offsets
+  if (!sameOffsets(leads, leadOffsets.value)) leadOffsets.value = leads
+}
+
+let headerObserver = null
+
+function observeHeaderCells() {
+  headerObserver?.disconnect()
+  if (typeof ResizeObserver === 'undefined') return measurePins()
+  if (!hasPins.value) return measurePins()
+  headerObserver = headerObserver ?? new ResizeObserver(() => measurePins())
+  headerRowCells().forEach((cell) => headerObserver.observe(cell))
+  measurePins()
+}
+
+watch(
+  () => [orderedHeaders.value, props.showExpand, props.showSelect],
+  () => nextTick(observeHeaderCells),
+  { flush: 'post' },
+)
+
+function pinAttrs(fixed, offset, edge) {
+  if (!fixed || offset === undefined) return null
+  return {
+    class: ['b__pinned', `b__pinned--${fixed}`, { 'b__pinned--edge': edge }],
+    style: fixed === 'start' ? { insetInlineStart: `${offset}px` } : { insetInlineEnd: `${offset}px` },
+  }
+}
+
+// ============================================
+// Column widths (resizing)
+// ============================================
+const MIN_COLUMN_WIDTH = 48
+const widths = ref({ ...(props.columnWidths || {}) })
+const resizingKey = ref(null)
+let lastResizeEnd = 0
+
+watch(
+  () => props.columnWidths,
+  (val) => {
+    widths.value = { ...(val || {}) }
+  },
+)
+
+function isResizable(header) {
+  return header.resizable ?? props.resizableColumns
+}
+
+function widthStyle(key) {
+  const width = widths.value[key]
+  return width ? { width: `${width}px`, minWidth: `${width}px`, maxWidth: `${width}px` } : null
+}
+
+function startResize(event, key) {
+  if (event.button !== undefined && event.button !== 0) return
+  event.preventDefault()
+  event.stopPropagation()
+
+  const cell = event.currentTarget.closest('th')
+  if (!cell) return
+  const startWidth = cell.getBoundingClientRect().width
+  const startX = event.clientX
+  // In RTL the column grows towards the left, so the pointer moves the other way.
+  const sign = dir.value === 'rtl' ? -1 : 1
+  resizingKey.value = key
+
+  const onMove = (moveEvent) => {
+    const next = Math.max(MIN_COLUMN_WIDTH, Math.round(startWidth + sign * (moveEvent.clientX - startX)))
+    if (widths.value[key] !== next) widths.value = { ...widths.value, [key]: next }
+  }
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    resizingKey.value = null
+    lastResizeEnd = Date.now()
+    emit('update:column-widths', { ...widths.value })
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+}
+
+/** Back to the width the content asks for (double-click on the resize handle). */
+function resetColumnWidth(key) {
+  if (!(key in widths.value)) return
+  const next = { ...widths.value }
+  delete next[key]
+  widths.value = next
+  lastResizeEnd = Date.now()
+  emit('update:column-widths', { ...next })
+}
+
+// ============================================
+// Cell attributes shared with BDatatable's header / filter / footer rows
 // ============================================
 
-// Calculate visible items based on virtual scroll state
-const visibleItems = computed(() => {
-  if (!isVirtualScrollEnabled.value) {
-    return processedItems.value
+/** Attributes for a header `<th>`: pinning, width, sort state, keyboard access. */
+function getHeaderAttrs(header) {
+  const key = header.key
+  const pin = pinAttrs(header.fixed, pinOffsets.value[key], key === lastStartPin.value || key === firstEndPin.value)
+  const sorted = sortState.value[key]
+  return {
+    'data-b-key': key,
+    class: [
+      { b__sortable: header.sortable, b__resizable: isResizable(header), 'b__col-sized': !!widths.value[key] },
+      pin?.class,
+    ],
+    style: [pin?.style, widthStyle(key)],
+    tabindex: header.sortable && props.keyboardNavigation ? 0 : undefined,
+    'aria-sort': header.sortable
+      ? sorted === 'asc'
+        ? 'ascending'
+        : sorted === 'desc'
+          ? 'descending'
+          : 'none'
+      : undefined,
+    onKeydown: header.sortable
+      ? (event) => {
+          if (event.target !== event.currentTarget) return
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            toggleSort(key, event)
+          }
+        }
+      : undefined,
   }
-  return processedItems.value.slice(virtualScrollState.value.startIndex, virtualScrollState.value.endIndex)
+}
+
+/**
+ * Attributes for any other cell of a column (filter row, body, footer). `clip`
+ * truncates the content to a resized width; the filter row leaves it off so its
+ * dropdown menus are not cut off.
+ */
+function getCellAttrs(header, clip = false) {
+  const key = header.key
+  const pin = pinAttrs(header.fixed, pinOffsets.value[key], key === lastStartPin.value || key === firstEndPin.value)
+  const sized = !!widths.value[key]
+  return {
+    'data-b-col': key,
+    class: [{ 'b__col-sized': sized && clip, 'b__cell--editable': clip && !!header.editable }, pin?.class],
+    style: [pin?.style, widthStyle(key)],
+  }
+}
+
+/** Attributes for the expand / select cells, pinned along with start-pinned columns. */
+function getLeadAttrs(which) {
+  const pin = hasStartPins.value ? pinAttrs('start', leadOffsets.value[which], false) : null
+  return { 'data-b-lead': which, class: pin?.class, style: pin?.style }
+}
+
+function headerBindings(header) {
+  return mergeProps(header.headerProps || {}, getHeaderAttrs(header))
+}
+
+function bodyCellBindings(header) {
+  return mergeProps(header.cellProps || {}, getCellAttrs(header, true))
+}
+
+// ============================================
+// Inline editing (header `editable`)
+// ============================================
+// The table never writes to the row: it emits `update:cell` and the host saves the
+// value and updates the row (or does not, when the save fails).
+const editing = ref(null)
+
+function isEditing(item, key) {
+  return editing.value !== null && editing.value.item === item && editing.value.key === key
+}
+
+function startEdit(item, header, index) {
+  const value = getCellValue(item, header.key)
+  const draft = value === null || value === undefined ? '' : String(value)
+  editing.value = { item, key: header.key, index, oldValue: value, draft, initialDraft: draft }
+  nextTick(() => {
+    const input = wrapperRef.value?.querySelector('.b__cell-editor')
+    input?.focus()
+    input?.select?.()
+  })
+}
+
+function commitEdit() {
+  const edit = editing.value
+  if (!edit) return
+  editing.value = null
+
+  // Compare what was typed with what the input opened with, so leaving an empty
+  // (null) cell empty is not reported as a change to ''.
+  const text = String(edit.draft ?? '')
+  const isNumber = headerByKey.value.get(edit.key)?.editable === 'number'
+  const changed = isNumber ? text.trim() !== edit.initialDraft.trim() : text !== edit.initialDraft
+  if (changed) {
+    const value = isNumber ? (text.trim() === '' ? null : Number(text)) : text
+    // Not a number (e.g. "1e"): drop the edit rather than hand back NaN.
+    if (!Number.isNaN(value)) {
+      emit('update:cell', { item: edit.item, key: edit.key, value, oldValue: edit.oldValue, index: edit.index })
+    }
+  }
+  refocusActiveRow()
+}
+
+function cancelEdit() {
+  editing.value = null
+  refocusActiveRow()
+}
+
+function refocusActiveRow() {
+  if (!props.keyboardNavigation || activeRow.value < 0) return
+  nextTick(() => focusRow(activeRow.value, false))
+}
+
+// ============================================
+// Keyboard navigation
+// ============================================
+// One row is the tab stop (roving tabindex); the arrow keys move it.
+const activeRow = ref(-1)
+
+// Position of a rendered row in `displayRows` (offset when virtual scrolling).
+function rowPosition(offset) {
+  return isVirtualScrollEnabled.value ? virtualScrollState.value.startIndex + offset : offset
+}
+
+function rowTabindex(offset) {
+  if (!props.keyboardNavigation) return undefined
+  const position = rowPosition(offset)
+  const tabStop = activeRow.value >= 0 && activeRow.value < displayRows.value.length ? activeRow.value : 0
+  return position === tabStop ? 0 : -1
+}
+
+watch(
+  () => displayRows.value.length,
+  (length) => {
+    if (activeRow.value >= length) activeRow.value = length - 1
+  },
+)
+
+function focusRow(position, scroll = true) {
+  const count = displayRows.value.length
+  if (!count) return
+  const target = Math.min(Math.max(position, 0), count - 1)
+  activeRow.value = target
+
+  const wrapper = wrapperRef.value
+  if (scroll && isVirtualScrollEnabled.value && wrapper) {
+    // The row may not be rendered yet: bring its slot into view first.
+    const { startIndex, endIndex } = virtualScrollState.value
+    if (target < startIndex + 1 || target >= endIndex - 1) {
+      wrapper.scrollTop = Math.max(0, target * rowHeight.value - wrapper.clientHeight / 2)
+      calculateVisibleRange()
+    }
+  }
+  nextTick(() => {
+    const el = wrapper?.querySelector(`tbody tr[data-b-row="${target}"]`)
+    if (!el) return
+    el.focus({ preventScroll: true })
+    if (scroll) el.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function onBodyKeydown(event) {
+  if (!props.keyboardNavigation) return
+  const tr = event.target.closest ? event.target.closest('tr[data-b-row]') : null
+  // Keys typed into a control inside a row (the cell editor, a slotted input) stay there.
+  if (!tr || event.target !== tr) return
+
+  const position = Number(tr.getAttribute('data-b-row'))
+  const row = displayRows.value[position]
+  if (!row) return
+  const rtl = dir.value === 'rtl'
+  const page = Math.max(1, Math.floor((wrapperRef.value?.clientHeight || 400) / rowHeight.value) - 1)
+
+  switch (event.key) {
+    case 'ArrowDown':
+      focusRow(position + 1)
+      break
+    case 'ArrowUp':
+      focusRow(position - 1)
+      break
+    case 'PageDown':
+      focusRow(position + page)
+      break
+    case 'PageUp':
+      focusRow(position - page)
+      break
+    case 'Home':
+      focusRow(0)
+      break
+    case 'End':
+      focusRow(displayRows.value.length - 1)
+      break
+    case 'Enter':
+      if (row.type === 'group') toggleGroup(row.groupKey, position)
+      else emit('click:row', row.item)
+      break
+    case ' ':
+      if (row.type === 'group') toggleGroup(row.groupKey, position)
+      else if (props.showSelect) toggleRowCheck(row.item)
+      else return
+      break
+    case 'ArrowRight':
+    case 'ArrowLeft': {
+      const open = (event.key === 'ArrowRight') !== rtl
+      if (row.type === 'group') {
+        if (open === row.collapsed) toggleGroup(row.groupKey, position)
+      } else if (props.showExpand && open !== isRowExpanded(row.item)) {
+        toggleExpand(row.item)
+      } else return
+      break
+    }
+    case 'F2': {
+      const header = orderedHeaders.value.find((h) => h.editable)
+      if (row.type !== 'item' || !header) return
+      startEdit(row.item, header, row.index)
+      break
+    }
+    default:
+      return
+  }
+  event.preventDefault()
+}
+
+// ============================================
+// Error state
+// ============================================
+function retry() {
+  emit('click:retry')
+}
+
+// ============================================
+// Virtual scroll logic (must be after displayRows)
+// ============================================
+
+// Rows to render: all of them, or the slice around the viewport when virtual scrolling
+const visibleRows = computed(() => {
+  if (!isVirtualScrollEnabled.value) {
+    return displayRows.value
+  }
+  return displayRows.value.slice(virtualScrollState.value.startIndex, virtualScrollState.value.endIndex)
 })
 
 // Calculate visible range based on scroll position
@@ -706,7 +1508,7 @@ function calculateVisibleRange() {
   const wrapper = wrapperRef.value
   const scrollTop = wrapper.scrollTop
   const viewportHeight = wrapper.clientHeight
-  const totalItems = processedItems.value.length
+  const totalItems = displayRows.value.length
   const buffer = props.virtualScrollBuffer
 
   // Account for header height (same as row height for sticky header)
@@ -736,11 +1538,19 @@ onMounted(() => {
   if (isVirtualScrollEnabled.value) {
     calculateVisibleRange()
   }
+  observeHeaderCells()
+})
+
+onUnmounted(() => {
+  headerObserver?.disconnect()
+  if (rowClickTimer) clearTimeout(rowClickTimer)
+  clearTimeout(copyHoverTimer)
+  clearTimeout(copiedTimer)
 })
 
 // Watch for changes that require recalculation
 watch(
-  () => [processedItems.value.length, props.density, props.height],
+  () => [displayRows.value.length, props.density, props.height],
   () => {
     if (isVirtualScrollEnabled.value) {
       calculateVisibleRange()
@@ -760,6 +1570,9 @@ watch(
     checkedRows.value = newItems.filter((item) => item.is_checked)
     // emit('update:checked', [...checkedRows.value])
 
+    // An edit in progress belongs to a row that may no longer be on screen.
+    if (editing.value && !newItems.includes(editing.value.item)) editing.value = null
+
     if (isVirtualScrollEnabled.value && wrapperRef.value) {
       // Reset to top if the data changed significantly
       if (Math.abs(newItems.length - (oldItems?.length || 0)) > 10) {
@@ -770,6 +1583,8 @@ watch(
   },
   { immediate: true },
 )
+
+defineExpose({ clearChecked, focusRow, getCellValue, resetColumnWidth })
 </script>
 
 <style lang="scss" scoped>
@@ -925,24 +1740,6 @@ $density-compact-height: 34px;
 // Row hover functionality
 .b__table-wrapper.b__hover-enabled .b__table tbody tr {
   transition: background-color $transition-duration ease;
-}
-
-// Click-to-copy feedback: a smooth scale "press" on the clicked cell — dips down then back up.
-.b__table .b__cell-copied {
-  transform-origin: center;
-  animation: b__cell-copy-pop 0.3s ease-in-out;
-}
-
-@keyframes b__cell-copy-pop {
-  0% {
-    transform: scale(1);
-  }
-  45% {
-    transform: scale(0.9);
-  }
-  100% {
-    transform: scale(1);
-  }
 }
 
 // ============================================
@@ -1567,6 +2364,284 @@ $density-compact-height: 34px;
 
   &:indeterminate {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath stroke='%23212121' stroke-width='2.0' stroke-linecap='round' fill='none' d='M4 8h8'/%3E%3C/svg%3E");
+  }
+}
+
+// ============================================
+// Pinned columns, resizing, keyboard focus, grouping, editing, states
+// (non-scoped: BDatatable renders its own header / filter / footer cells)
+// ============================================
+.b__table-wrapper.b__theme-light {
+  --b-table-body-bg: #ffffff;
+  --b-row-hover-bg: rgba(0, 0, 0, 0.04);
+  --b-row-selected-bg: rgba(0, 0, 0, 0.07);
+  --b-group-row-bg: #fafafa;
+  --b-pin-border: rgba(0, 0, 0, 0.12);
+  --b-error-color: #d32f2f;
+  --b-focus-ring: #000000;
+}
+
+.b__table-wrapper.b__theme-dark {
+  --b-table-body-bg: rgba(24, 24, 24, 1);
+  --b-row-hover-bg: rgba(255, 255, 255, 0.08);
+  --b-row-selected-bg: rgba(255, 255, 255, 0.12);
+  --b-group-row-bg: rgba(255, 255, 255, 0.04);
+  --b-pin-border: rgba(255, 255, 255, 0.12);
+  --b-error-color: #ef9a9a;
+  --b-focus-ring: #ffffff;
+}
+
+.b__table-wrapper .b__table thead th {
+  position: relative;
+}
+
+.b__table-wrapper .b__table .b__pinned {
+  position: sticky;
+  z-index: 2;
+}
+
+// Pinned body cells are see-through: the columns scrolling under them show blurred
+// (the same look as the frosted actions column of the mery-accounting tables).
+.b__table-wrapper .b__table tbody .b__pinned {
+  background-color: transparent;
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+.b__table-wrapper .b__table thead .b__pinned {
+  z-index: 4;
+}
+
+.b__table-wrapper .b__table tfoot .b__pinned {
+  z-index: 3;
+  background-color: var(--b-table-header-bg);
+}
+
+// A thin border on the inner edge of the outermost pinned cell shows where the
+// scrolling columns slide under it.
+.b__table-wrapper .b__table .b__pinned--start.b__pinned--edge {
+  border-inline-end: 1px solid var(--b-pin-border);
+}
+
+.b__table-wrapper .b__table .b__pinned--end.b__pinned--edge {
+  border-inline-start: 1px solid var(--b-pin-border);
+}
+
+// Resized columns cut their content short instead of growing back.
+.b__table-wrapper .b__table td.b__col-sized {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.b__table-wrapper .b__table th.b__col-sized .b__header-content {
+  overflow: hidden;
+}
+
+.b__table-wrapper .b__resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-end: 0;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 25%;
+    bottom: 25%;
+    inset-inline-end: 3px;
+    width: 1px;
+    background-color: currentColor;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+}
+
+.b__table-wrapper .b__table th:hover > .b__resize-handle::after,
+.b__table-wrapper .b__resize-handle:active::after {
+  opacity: 0.4;
+}
+
+.b__table-wrapper.b__resizing,
+.b__table-wrapper.b__resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+// Multi-sort priority next to the sort arrow
+.b__table-wrapper .b__sort-index {
+  margin-inline-start: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: darkorange;
+}
+
+// Keyboard focus: a ring drawn on the cells, since outlines on <tr> are unreliable.
+.b__table-wrapper .b__table tbody tr[data-b-row] {
+  outline: none;
+}
+
+// Checked rows (`showSelect`) keep a highlight. It is a background image so it sits on
+// top of the row's own background, and the hover color still shows through under it.
+.b__table-wrapper .b__table tbody tr.b__row--selected {
+  background-image: linear-gradient(var(--b-row-selected-bg), var(--b-row-selected-bg));
+}
+
+.b__table-wrapper .b__table tbody tr[data-b-row]:focus-visible > td {
+  box-shadow:
+    inset 0 2px 0 var(--b-focus-ring),
+    inset 0 -2px 0 var(--b-focus-ring);
+}
+
+.b__table-wrapper .b__table thead th[tabindex]:focus-visible {
+  outline: 2px solid var(--b-focus-ring);
+  outline-offset: -2px;
+}
+
+// Group rows (groupBy)
+.b__table-wrapper .b__table .b__group-row {
+  cursor: pointer;
+  user-select: none;
+
+  > td {
+    background-color: var(--b-group-row-bg);
+    font-weight: 600;
+  }
+}
+
+.b__table-wrapper .b__group-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.b__table-wrapper .b__group-title {
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.b__table-wrapper .b__group-chevron {
+  display: inline-flex;
+  transition: transform 0.12s ease;
+
+  &--open {
+    transform: rotate(90deg);
+  }
+}
+
+.b__table-wrapper[dir='rtl'] .b__group-chevron {
+  svg {
+    transform: scaleX(-1);
+  }
+
+  &--open {
+    transform: rotate(-90deg);
+  }
+}
+
+.b__table-wrapper .b__group-count {
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  background-color: rgba(127, 127, 127, 0.16);
+}
+
+// Copy button shown on a hovered cell (`copyOnCellClick`). Body cells become the
+// containing block for it; pinned cells already are one (sticky).
+.b__table-wrapper .b__table tbody td[data-b-col]:not(.b__pinned) {
+  position: relative;
+}
+
+.b__table-wrapper .b__cell-copy {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 4px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: inherit;
+  background-color: var(--b-table-body-bg);
+  border: 1px solid var(--b-pin-border);
+  border-radius: 6px;
+  cursor: pointer;
+  transform: translateY(-50%);
+
+  &:hover {
+    background-image: linear-gradient(var(--b-row-hover-bg), var(--b-row-hover-bg));
+  }
+
+  &--done {
+    color: #2e7d32;
+  }
+}
+
+.b__table-wrapper.b__theme-dark .b__cell-copy--done {
+  color: #81c784;
+}
+
+// Editable cells open their editor on a click.
+.b__table-wrapper .b__table tbody .b__cell--editable {
+  cursor: text;
+}
+
+// Inline editor
+.b__table-wrapper .b__cell-editor {
+  width: 100%;
+  min-width: 60px;
+  height: 28px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background-color: var(--b-table-body-bg);
+  border: 1px solid var(--b-focus-ring);
+  border-radius: 6px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+// Error / empty states
+.b__table-wrapper .b__table .b__state-cell {
+  height: auto !important;
+  padding: 28px 8px !important;
+  text-align: center !important;
+  border: none !important;
+}
+
+.b__table-wrapper .b__state {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+
+  &--error {
+    color: var(--b-error-color);
+  }
+}
+
+.b__table-wrapper .b__state-btn {
+  padding: 4px 14px;
+  font-size: 12px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 16px;
+  cursor: pointer;
+  opacity: 0.9;
+
+  &:hover {
+    opacity: 1;
   }
 }
 </style>

@@ -13,6 +13,46 @@
         <slot name="prepend-table-toolbar" />
       </div>
 
+      <!-- number of filtered columns; their names on hover / focus -->
+      <div
+        v-if="filteredColumnTitles.length"
+        class="b-dt__filtered"
+        tabindex="0"
+        :aria-label="`${t('filteredColumns')}: ${filteredColumnTitles.join(', ')}`"
+      >
+        <span class="b-dt__filtered-badge">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5z"></path>
+          </svg>
+          {{ filteredColumnTitles.length.toLocaleString() }}
+        </span>
+        <div
+          class="b-dt__filtered-list"
+          role="tooltip"
+        >
+          <div class="b-dt__filtered-title">{{ t('filteredColumns') }}</div>
+          <ul>
+            <li
+              v-for="title in filteredColumnTitles"
+              :key="title"
+            >
+              {{ title }}
+            </li>
+          </ul>
+        </div>
+      </div>
+
       <!-- left actions (grouped in a rounded pill) -->
       <div
         v-if="hasLeftActions"
@@ -23,7 +63,7 @@
           v-if="props.showResetBtn"
           class="b-dt__tool-btn"
           type="button"
-          :title="t('refresh')"
+          :data-tooltip="t('refresh')"
           :aria-label="t('refresh')"
           :disabled="props.loading"
           :class="{ 'b-dt__btn-disabled': props.loading }"
@@ -52,7 +92,7 @@
           v-if="props.showSearchBtn"
           class="b-dt__tool-btn"
           type="button"
-          :title="t('search')"
+          :data-tooltip="t('search')"
           :aria-label="t('search')"
           :disabled="props.loading"
           :class="{ 'b-dt__btn-disabled': props.loading }"
@@ -81,7 +121,7 @@
           v-if="props.showPrintBtn"
           class="b-dt__tool-btn"
           type="button"
-          :title="t('print')"
+          :data-tooltip="t('print')"
           :aria-label="t('print')"
           :disabled="props.loading"
           :class="{ 'b-dt__btn-disabled': props.loading }"
@@ -118,7 +158,7 @@
           v-if="props.showExportToExcelBtn"
           class="b-dt__tool-btn b-dt__tool-btn--excel"
           type="button"
-          :title="t('exportToExcel')"
+          :data-tooltip="t('exportToExcel')"
           :aria-label="t('exportToExcel')"
           :disabled="props.loading || props.exportLoading"
           :class="{ 'b-dt__btn-disabled': props.loading || props.exportLoading }"
@@ -179,8 +219,9 @@
           <button
             class="b-dt__tool-btn"
             type="button"
-            :title="t('toggleColumns')"
+            :data-tooltip="t('toggleColumns')"
             :aria-label="t('toggleColumns')"
+            :aria-expanded="showColumnsDropdown"
             :disabled="props.loading"
             :class="{ 'b-dt__btn-disabled': props.loading }"
             @click="showColumnsDropdown = !showColumnsDropdown"
@@ -273,6 +314,103 @@
             </div>
           </div>
         </div>
+
+        <!-- saved views -->
+        <div
+          v-if="viewsEnabled"
+          ref="viewsWrapper"
+          class="b-dt__columns"
+        >
+          <button
+            class="b-dt__tool-btn"
+            type="button"
+            :data-tooltip="t('savedViews')"
+            :aria-label="t('savedViews')"
+            aria-haspopup="dialog"
+            :aria-expanded="showViewsDropdown"
+            :disabled="props.loading"
+            :class="{ 'b-dt__btn-disabled': props.loading }"
+            @click="showViewsDropdown = !showViewsDropdown"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              :stroke="props.theme === 'light' ? '#000000' : '#ffffff'"
+              stroke-width="1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M4 17.98V9.71C4 6.07 4 4.25 5.17 3.12C6.34 2 8.23 2 12 2C15.77 2 17.66 2 18.83 3.12C20 4.25 20 6.07 20 9.71V17.98C20 20.29 20 21.45 19.23 21.86C17.73 22.67 14.92 19.98 13.59 19.17C12.81 18.7 12.43 18.47 12 18.47C11.57 18.47 11.19 18.7 10.41 19.17C9.08 19.98 6.27 22.67 4.77 21.86C4 21.45 4 20.29 4 17.98Z"
+              ></path>
+            </svg>
+          </button>
+          <div
+            v-if="showViewsDropdown"
+            class="b-dt__columns-dropdown b-dt__views"
+            role="dialog"
+            :aria-label="t('savedViews')"
+          >
+            <ul class="b-dt__col-panel">
+              <li
+                v-if="!views.length"
+                class="b-dt__views-empty"
+              >
+                {{ t('noSavedViews') }}
+              </li>
+              <li
+                v-for="view in views"
+                :key="view.name"
+                class="b-dt__columns-item b-dt__view-item"
+                @click="applyView(view)"
+              >
+                <span class="b-dt__view-name">{{ view.name }}</span>
+                <button
+                  type="button"
+                  class="b-dt__view-delete"
+                  :title="t('deleteView')"
+                  :aria-label="`${t('deleteView')}: ${view.name}`"
+                  @click.stop="deleteView(view.name)"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="12"
+                    height="12"
+                    fill="currentColor"
+                    viewBox="0 0 16 16"
+                  >
+                    <path
+                      d="M2.15 2.15a.5.5 0 0 1 .7 0L8 7.29l5.15-5.14a.5.5 0 0 1 .7.7L8.71 8l5.14 5.15a.5.5 0 0 1-.7.7L8 8.71l-5.15 5.14a.5.5 0 0 1-.7-.7L7.29 8 2.15 2.85a.5.5 0 0 1 0-.7z"
+                    />
+                  </svg>
+                </button>
+              </li>
+            </ul>
+            <form
+              class="b-dt__views-form"
+              @submit.prevent="saveCurrentView"
+            >
+              <input
+                v-model="newViewName"
+                class="b-dt__views-input"
+                type="text"
+                maxlength="60"
+                :placeholder="t('viewName')"
+                :aria-label="t('viewName')"
+              />
+              <button
+                type="submit"
+                class="b-dt__reorder-reset-btn b-dt__views-save"
+                :disabled="!newViewName.trim()"
+              >
+                {{ t('save') }}
+              </button>
+            </form>
+          </div>
+        </div>
       </div>
 
       <!-- right: per-page + pagination -->
@@ -289,7 +427,9 @@
             :disabled="props.loading"
             :class="{ 'b-dt__btn-disabled': props.loading }"
             :style="toolbarBgStyle"
-            :title="t('rowsPerPage')"
+            :data-tooltip="t('rowsPerPage')"
+            :aria-label="t('rowsPerPage')"
+            :aria-expanded="showPerPageDropdown"
             @click="showPerPageDropdown = !showPerPageDropdown"
           >
             {{ props.perPage }}
@@ -329,7 +469,7 @@
           <span
             class="b-dt__count-badge"
             :style="toolbarBgStyle"
-            :title="t('records', { count: (props.apiData.count || 0).toLocaleString() })"
+            :data-tooltip="t('records', { count: (props.apiData.count || 0).toLocaleString() })"
           >
             {{ (props.apiData.count || 0).toLocaleString() }}
           </span>
@@ -343,7 +483,7 @@
               class="b-dt__pager-btn"
               type="button"
               :disabled="props.page <= 1 || props.loading || !props.apiData.previous"
-              :title="t('previousPage')"
+              :data-tooltip="t('previousPage')"
               :aria-label="t('previousPage')"
               @click="prevPage()"
             >
@@ -369,7 +509,8 @@
               class="b-dt__pager-btn"
               type="button"
               :disabled="props.loading || !props.apiData.next"
-              :title="t('nextPage')"
+              :data-tooltip="t('nextPage')"
+              data-tooltip-align="end"
               :aria-label="t('nextPage')"
               @click="nextPage()"
             >
@@ -395,8 +536,36 @@
       </div>
     </div>
 
+    <!-- bulk actions for the checked rows (hidden for now: flip BULK_BAR_ENABLED to bring it back) -->
+    <div
+      v-if="BULK_BAR_ENABLED && props.showSelect && checkedItems.length"
+      class="b-dt__bulk"
+      :class="`b-dt__bulk--${props.theme}`"
+      role="region"
+      :aria-label="t('selected', { count: checkedItems.length })"
+    >
+      <span class="b-dt__bulk-count">{{ t('selected', { count: checkedItems.length.toLocaleString() }) }}</span>
+      <div class="b-dt__bulk-actions">
+        <slot
+          name="bulk-actions"
+          :items="checkedItems"
+          :count="checkedItems.length"
+          :clear="clearSelection"
+          :export-csv="() => exportCsv(checkedItems)"
+        />
+      </div>
+      <button
+        type="button"
+        class="b-dt__bulk-clear"
+        @click="clearSelection"
+      >
+        {{ t('clearSelection') }}
+      </button>
+    </div>
+
     <!-- table -->
     <BTable
+      ref="btableRef"
       :headers="visibleHeaders"
       :items="tableItems"
       :height="props.height"
@@ -415,7 +584,17 @@
       :row-props="getRowProps"
       :row-class="props.rowClass"
       :initial-sort="storedFilters.sort"
+      :multi-sort="props.multiSort"
+      :resizable-columns="props.resizableColumns"
+      :column-widths="columnWidths"
+      :keyboard-navigation="props.keyboardNavigation"
+      :group-by="props.groupBy"
+      :error="props.error"
       @update:sort="handleSort"
+      @update:sort-state="handleSortState"
+      @update:column-widths="handleColumnWidths"
+      @update:cell="(obj: BTableCellEdit) => emit('update:cell', obj)"
+      @click:retry="emit('click:retry')"
       @update:currentItems="handleCurrentItems"
       @row:expand="handleExpand"
       @update:expanded="handleUpdateExpanded"
@@ -425,17 +604,35 @@
       :copy-on-cell-click="props.copyOnCellClick"
       v-bind="$attrs"
     >
-      <template #headers="{ columns, getSortIcon, toggleSort, isAllChecked, isIndeterminate, toggleAllChecked }">
+      <template
+        #headers="{
+          columns,
+          getSortIcon,
+          getSortIndex,
+          getHeaderAttrs,
+          getCellAttrs,
+          getLeadAttrs,
+          isResizable,
+          startResize,
+          resetColumnWidth,
+          toggleSort,
+          isAllChecked,
+          isIndeterminate,
+          toggleAllChecked,
+        }"
+      >
         <tr>
           <th
             v-if="props.showExpand"
             class="b__expand-th"
-            :style="`background-color: ${props.headerRowBgColor}`"
+            v-bind="getLeadAttrs('expand')"
+            :style="{ backgroundColor: props.headerRowBgColor }"
           ></th>
           <th
             v-if="props.showSelect"
             class="b__select-th"
-            :style="`background-color: ${props.headerRowBgColor}`"
+            v-bind="getLeadAttrs('select')"
+            :style="{ backgroundColor: props.headerRowBgColor }"
           >
             <input
               type="checkbox"
@@ -449,10 +646,9 @@
           <th
             v-for="column in columns"
             :key="column.key"
-            v-bind="column.headerProps"
-            :class="{ b__sortable: column.sortable }"
-            :style="`background-color: ${props.headerRowBgColor}`"
-            @click="column.sortable ? toggleSort(column.key) : null"
+            v-bind="withHeaderProps(column, getHeaderAttrs)"
+            :style="{ backgroundColor: props.headerRowBgColor }"
+            @click="column.sortable ? toggleSort(column.key, $event) : null"
           >
             <div
               class="b__header-content"
@@ -467,8 +663,24 @@
                   :is="getSortIcon(column.key).component"
                   :class="getSortIcon(column.key).class"
                 />
+                <span
+                  v-if="getSortIndex(column.key)"
+                  class="b__sort-index"
+                >
+                  {{ getSortIndex(column.key) }}
+                </span>
               </span>
             </div>
+            <span
+              v-if="isResizable(column)"
+              class="b__resize-handle"
+              role="separator"
+              aria-orientation="vertical"
+              :aria-label="t('resizeColumn')"
+              @pointerdown="startResize($event, column.key)"
+              @click.stop
+              @dblclick.stop="resetColumnWidth(column.key)"
+            />
           </th>
         </tr>
 
@@ -476,12 +688,14 @@
         <tr>
           <td
             v-if="props.showExpand"
-            :style="`background-color: ${props.filterHeaderRowBgColor}`"
+            v-bind="getLeadAttrs('expand')"
+            :style="{ backgroundColor: props.filterHeaderRowBgColor }"
             class="b__expand-th"
           ></td>
           <td
             v-if="props.showSelect"
-            :style="`background-color: ${props.filterHeaderRowBgColor}`"
+            v-bind="getLeadAttrs('select')"
+            :style="{ backgroundColor: props.filterHeaderRowBgColor }"
             class="b__select-th"
           ></td>
           <template
@@ -489,36 +703,57 @@
             :key="column.key"
           >
             <td
-              style="height: 30px !important"
-              :style="`background-color: ${props.filterHeaderRowBgColor}`"
-              v-bind="column.headerProps"
+              class="b-dt__filter-cell"
+              v-bind="withHeaderProps(column, getCellAttrs)"
+              :style="{ backgroundColor: props.filterHeaderRowBgColor }"
             >
               <!-- local (client-side) filters: filter the in-memory data, no backend request -->
               <template v-if="props.localFilter">
                 <TextFilterLocal
                   v-if="column.filterType === 'text'"
+                  :key="`ltext-${column.key}-${filterEpoch}`"
                   :title="column.title"
                   :column-key="column.key"
-                  :default-symbol="column?.defaultSymbol ?? props.defaultTextSymbol"
+                  :default-symbol="localTextSymbol(column.defaultSymbol)"
+                  :initial-symbol="localFilterOf(column.key, 'text')?.symbol"
+                  :initial-value="localFilterOf(column.key, 'text')?.value"
                   @value-changed="applyLocalTextFilter"
                 />
                 <NumberFilterLocal
                   v-else-if="column.filterType === 'number'"
+                  :key="`lnumber-${column.key}-${filterEpoch}`"
                   :title="column.title"
                   :column-key="column.key"
+                  :initial-symbol="localFilterOf(column.key, 'number')?.symbol"
+                  :initial-value="localFilterOf(column.key, 'number')?.value"
                   @value-changed="applyLocalNumberFilter"
                 />
                 <IdFilter
                   v-else-if="column.filterType === 'id'"
+                  :key="`lid-${column.key}-${filterEpoch}`"
                   :title="column.title"
                   :column="column.key"
+                  :initial-value="localFilterOf(column.key, 'text')?.value ?? ''"
                   @value-changed="applyLocalIdFilter"
                 />
                 <ListFilterLocal
                   v-else-if="column.filterType === 'list'"
+                  :key="`llist-${column.key}-${filterEpoch}`"
                   :column-key="column.key"
                   :data="dataRows"
+                  :initial-lookup="localFilterOf(column.key, 'list')?.lookup"
+                  :initial-values="localFilterOf(column.key, 'list')?.values"
                   @value-changed="applyLocalListFilter"
+                />
+                <DateFilter
+                  v-else-if="column.filterType === 'date'"
+                  :key="`ldate-${column.key}-${filterEpoch}`"
+                  :title="column.title"
+                  :column="column.key"
+                  :theme="props.theme"
+                  :initial-after="localFilterOf(column.key, 'date')?.after ?? null"
+                  :initial-before="localFilterOf(column.key, 'date')?.before ?? null"
+                  @value-changed="applyLocalDateFilter"
                 />
               </template>
 
@@ -602,22 +837,67 @@
         />
       </template>
 
+      <template #no-results-text>
+        <div
+          v-if="hasActiveFilters"
+          class="b__state"
+        >
+          <span>{{ t('noResultsForFilters') }}</span>
+          <button
+            type="button"
+            class="b__state-btn"
+            @click="clearAllFilters"
+          >
+            {{ t('clearFilters') }}
+          </button>
+        </div>
+        <slot
+          v-else
+          name="no-data"
+        >
+          {{ t('noResults') }}
+        </slot>
+      </template>
+
+      <template
+        v-if="$slots.error"
+        #error="scope"
+      >
+        <slot
+          name="error"
+          v-bind="scope"
+        />
+      </template>
+
+      <template
+        v-if="$slots['group-header']"
+        #group-header="scope"
+      >
+        <slot
+          name="group-header"
+          v-bind="scope"
+        />
+      </template>
+
       <template
         v-if="props.showTotals && props?.apiData?.footer"
-        #footer
+        #footer="{ columns, getCellAttrs, getLeadAttrs }"
       >
         <tr class="b__sticky-table-footer">
           <td
-            :style="`background-color: ${props.headerRowBgColor}`"
-            v-if="props.showSelect"
-          />
-          <td
-            :style="`background-color: ${props.headerRowBgColor}`"
             v-if="props.showExpand"
+            v-bind="getLeadAttrs('expand')"
+            :style="{ backgroundColor: props.headerRowBgColor }"
           />
           <td
-            v-for="(footer, footerIndex) in visibleHeaders"
+            v-if="props.showSelect"
+            v-bind="getLeadAttrs('select')"
+            :style="{ backgroundColor: props.headerRowBgColor }"
+          />
+          <td
+            v-for="(footer, footerIndex) in columns"
             :key="footerIndex"
+            v-bind="getCellAttrs(footer)"
             :style="{ backgroundColor: props.headerRowBgColor, ...(footer.align ? { textAlign: footer.align } : {}) }"
             :class="props.footerClass"
           >
@@ -631,7 +911,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, getCurrentInstance, mergeProps } from 'vue'
 import BTable from './BTable.vue'
 import TextFilter from './filter/TextFilter.vue'
 import NumberFilter from './filter/NumberFilter.vue'
@@ -643,15 +923,21 @@ import NumberFilterLocal from './filterLocal/NumberFilterLocal.vue'
 import ListFilterLocal from './filterLocal/ListFilterLocal.vue'
 import {
   applyLocalFilters,
+  cellValue,
+  type LocalFilter,
   type LocalFilterMap,
   type LocalTextSymbol,
   type LocalNumberSymbol,
   type LocalListLookup,
 } from './filterLocal/localFilter'
+import { pinOrder } from './columns'
+import { toCsv, downloadCsv } from '../utils/csv'
 import { provideLocale } from '../i18n'
 import type BDatatableProps from '../types'
 import type {
+  BTableCellEdit,
   BTableDateFilter,
+  BTableFiltersChange,
   BTableIdFilter,
   BTableListFilter,
   BTableNumberFilter,
@@ -660,6 +946,7 @@ import type {
   BTableSort,
   BTableStoredFilters,
   BTableTextFilter,
+  BTableView,
   TableHeader,
 } from '../types'
 
@@ -707,7 +994,20 @@ const props = withDefaults(defineProps<BDatatableProps>(), {
   locale: null,
   dir: null,
   messages: null,
+  multiSort: false,
+  resizableColumns: false,
+  keyboardNavigation: true,
+  groupBy: null,
+  error: null,
+  showViewsBtn: false,
+  syncFiltersWithUrl: false,
+  urlParamName: null,
+  localExport: false,
+  exportFileName: null,
 })
+
+// Read in event handlers to see whether the host listens to `update:filters`.
+const instance = getCurrentInstance()
 
 // Translations + text direction; BTable and the filters below read the same context.
 const { t, dir } = provideLocale(() => ({ locale: props.locale, dir: props.dir, messages: props.messages }))
@@ -719,16 +1019,21 @@ const emit = defineEmits<{
   'update:list-filter': [obj: BTableListFilter]
   'update:date-filter': [obj: BTableDateFilter]
   'update:id-filter': [obj: BTableIdFilter]
+  'update:filters': [obj: BTableFiltersChange]
   'update:sort': [obj: BTableSort]
   'update:prev-page': [page: number]
   'update:next-page': [page: number]
   'update:per-page': [obj: BTablePerPage]
   'update:headers': [headers: TableHeader[]]
+  'update:views': [views: BTableView[]]
+  'update:column-widths': [widths: Record<string, number>]
+  'update:cell': [obj: BTableCellEdit]
   'filters:restored': [obj: BTableRestoredFilters]
   'click:reset': []
   'click:search': []
   'click:print': []
   'click:export-to-excel': []
+  'click:retry': []
   'row:expand': [row: object]
   'update:expanded': [rows: Array<object>]
   'update:checked': [rows: Array<object>]
@@ -736,13 +1041,16 @@ const emit = defineEmits<{
   'db-click:row': [row: object]
 }>()
 
+const viewsEnabled = computed(() => props.showViewsBtn && !!props.tableHeaderLocalStorageName)
+
 const hasLeftActions = computed(
   () =>
     props.showResetBtn ||
     props.showSearchBtn ||
     props.showPrintBtn ||
     props.showExportToExcelBtn ||
-    props.showToggleHeaderBtn,
+    props.showToggleHeaderBtn ||
+    viewsEnabled.value,
 )
 
 // When `tableToolbarBgColor` is provided, override the toolbar action backgrounds;
@@ -754,19 +1062,73 @@ const perPageWrapper = ref<HTMLElement | null>(null)
 const showPerPageDropdown = ref(false)
 const columnsWrapper = ref<HTMLElement | null>(null)
 const showColumnsDropdown = ref(false)
+const viewsWrapper = ref<HTMLElement | null>(null)
+const showViewsDropdown = ref(false)
 const hiddenColumns = ref<Set<string>>(new Set())
 const columnOrder = ref<Array<string>>([])
 const dragSourceIndex = ref<number | null>(null)
 const dragOverIndex = ref<number | null>(null)
+const btableRef = ref<{ clearChecked: () => void } | null>(null)
+
+const headerByKey = computed(() => new Map(props.headers.map((header) => [header.key, header])))
+const headerByColumn = computed(
+  () => new Map(props.headers.filter((header) => header.column).map((header) => [header.column as string, header])),
+)
 
 // ============================================
-// Stored filters (localStorage)
+// localStorage helpers
 // ============================================
-// The filter row and the sorted column are the table's own state, so the table is
-// what saves them -- under the same name the column layout uses, suffixed
-// `_filters`. On load they are read back twice over: fed to the filter inputs so
-// the header shows what is applied, and emitted once as `filters:restored` so the
-// host can rebuild its query params and fire a single, already-filtered request.
+// Everything the table remembers lives under `tableHeaderLocalStorageName`, with a
+// suffix per kind (`_order`, `_filters`, `_widths`, ...). Private mode or a full
+// quota must never break the table: it just stops remembering.
+
+function readStorage<T>(key: string | null): T | null {
+  if (!key) return null
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key: string | null, value: unknown) {
+  if (!key) return
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    //
+  }
+}
+
+function removeStorage(key: string | null) {
+  if (!key) return
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    //
+  }
+}
+
+/** `<name><suffix>` when the column layout is stored, else null. */
+function layoutKey(suffix: string) {
+  return props.storeTableHeaderInLocalStorage && props.tableHeaderLocalStorageName
+    ? `${props.tableHeaderLocalStorageName}${suffix}`
+    : null
+}
+
+// ============================================
+// Filter state
+// ============================================
+// The filter row and the sorted column are the table's own state. `storedFilters`
+// holds the backend filters exactly as they were emitted (keyed by `header.column`),
+// `localFilters` the in-memory ones of a `localFilter` table (keyed by `header.key`).
+// Both are what the filter inputs are drawn from: bumping `filterEpoch` remounts the
+// inputs so they show the state after it was changed from outside an input (a view
+// applied, filters cleared, reset).
+//
+// With `storeFiltersInLocalStorage` the backend filters are saved under `<name>_filters`;
+// on load they are read back, fed to the inputs, and emitted once as `filters:restored`
+// so the host can rebuild its query params and fire a single, already-filtered request.
 
 const filterEpoch = ref(0)
 
@@ -786,21 +1148,15 @@ function listBaseColumn(column: string) {
   return column.replace(/__(not_)?in$/, '')
 }
 
-function loadStoredFilters(): BTableStoredFilters {
+/**
+ * Only keep what the table still shows. A column dropped from `headers` since the
+ * filters were saved has no input to display it, and silently filtering a table by
+ * a column nobody can see is worse than losing the filter.
+ */
+function sanitizeFilters(saved: Partial<BTableStoredFilters> | null | undefined): BTableStoredFilters {
   const stored = emptyStoredFilters()
-  if (!filtersStorageKey.value) return stored
+  if (!saved || typeof saved !== 'object') return stored
 
-  let saved: Partial<BTableStoredFilters> | null = null
-  try {
-    saved = JSON.parse(localStorage.getItem(filtersStorageKey.value) ?? 'null')
-  } catch {
-    saved = null
-  }
-  if (!saved) return stored
-
-  // Only keep what the table still shows. A column dropped from `headers` since the
-  // filter was saved has no input to display it, and silently filtering a table by a
-  // column nobody can see is worse than losing the filter.
   const columns = new Set(props.headers.map((header) => header.column).filter(Boolean))
   const keys = new Set(props.headers.map((header) => header.key))
 
@@ -819,21 +1175,90 @@ function loadStoredFilters(): BTableStoredFilters {
   for (const [column, filter] of Object.entries(saved.id ?? {})) {
     if (columns.has(column) && filter?.value) stored.id[column] = filter
   }
-  if (saved.sort?.column && saved.sort?.direction && keys.has(saved.sort.column)) stored.sort = saved.sort
+
+  const sortBy = (saved.sort?.sortBy ?? []).filter((s) => s?.column && s?.direction && keys.has(s.column))
+  if (sortBy.length) {
+    stored.sort = { column: sortBy[0].column, direction: sortBy[0].direction, sortBy }
+  } else if (saved.sort?.column && saved.sort?.direction && keys.has(saved.sort.column)) {
+    stored.sort = { column: saved.sort.column, direction: saved.sort.direction }
+  }
 
   return stored
 }
 
-const storedFilters = ref<BTableStoredFilters>(loadStoredFilters())
+function sanitizeLocalFilters(saved: LocalFilterMap | null | undefined): LocalFilterMap {
+  const result: LocalFilterMap = {}
+  if (!saved || typeof saved !== 'object') return result
+  for (const [key, filter] of Object.entries(saved)) {
+    if (headerByKey.value.has(key) && filter && typeof filter === 'object' && 'type' in filter) result[key] = filter
+  }
+  return result
+}
 
-function saveStoredFilters() {
-  if (!filtersStorageKey.value) return
+// ============================================
+// URL sync (syncFiltersWithUrl)
+// ============================================
+// The state is kept in one query parameter per table, so two tables on a page do not
+// share it and the host's own parameters are left alone. The URL is rewritten with
+// `history.replaceState` (keeping `history.state`, which Vue Router relies on) rather
+// than pushed, so filtering does not fill the back button's history.
+
+interface UrlState {
+  f?: Partial<BTableStoredFilters>
+  l?: LocalFilterMap
+  p?: number
+  pp?: number
+}
+
+const urlParam = computed(() => props.urlParamName || props.tableHeaderLocalStorageName || 'table')
+
+function readUrlState(): UrlState | null {
+  if (!props.syncFiltersWithUrl || typeof window === 'undefined') return null
   try {
-    localStorage.setItem(filtersStorageKey.value, JSON.stringify(storedFilters.value))
+    const raw = new URL(window.location.href).searchParams.get(urlParam.value)
+    const parsed = raw ? JSON.parse(raw) : null
+    return parsed && typeof parsed === 'object' ? (parsed as UrlState) : null
   } catch {
-    // private mode / quota: the table keeps working, it just will not remember
+    return null
   }
 }
+
+function compactFilters(filters: BTableStoredFilters) {
+  const out: Partial<BTableStoredFilters> = {}
+  for (const type of ['text', 'number', 'list', 'date', 'id'] as const) {
+    if (Object.keys(filters[type]).length) Object.assign(out, { [type]: filters[type] })
+  }
+  if (filters.sort) out.sort = filters.sort
+  return out
+}
+
+function writeUrlState() {
+  if (!props.syncFiltersWithUrl || typeof window === 'undefined') return
+  const state: UrlState = {}
+  const filters = compactFilters(storedFilters.value)
+  if (Object.keys(filters).length) state.f = filters
+  if (Object.keys(localFilters.value).length) state.l = localFilters.value
+  if (props.page > 1) state.p = props.page
+  if (Object.keys(state).length) state.pp = props.perPage
+
+  const url = new URL(window.location.href)
+  if (Object.keys(state).length) url.searchParams.set(urlParam.value, JSON.stringify(state))
+  else url.searchParams.delete(urlParam.value)
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url.href)
+}
+
+const urlState = readUrlState()
+
+// The URL is the more specific source (a shared link), so it wins over localStorage.
+const storedFilters = ref<BTableStoredFilters>(
+  urlState ? sanitizeFilters(urlState.f) : sanitizeFilters(readStorage(filtersStorageKey.value)),
+)
+
+function saveStoredFilters() {
+  writeStorage(filtersStorageKey.value, storedFilters.value)
+}
+
+if (urlState) saveStoredFilters()
 
 function clearStoredFilters() {
   // Opt-in only: a host that does not store its filters may well be treating the
@@ -843,12 +1268,7 @@ function clearStoredFilters() {
   storedFilters.value = emptyStoredFilters()
   // Remount the filter inputs so the header row empties along with the query.
   filterEpoch.value += 1
-  if (!filtersStorageKey.value) return
-  try {
-    localStorage.removeItem(filtersStorageKey.value)
-  } catch {
-    //
-  }
+  removeStorage(filtersStorageKey.value)
 }
 
 // The lookup the input was left on (`__icontains`, `__gte`, ...) is the tail of the
@@ -869,73 +1289,153 @@ function storedListLookup(column?: string) {
   return storedFilters.value.list[column ?? '']?.column.endsWith('__not_in') ? 'not_in' : 'in'
 }
 
+/** The state in the shape `filters:restored` / `update:filters` hand to the host. */
+function filtersPayload(filters: BTableStoredFilters = storedFilters.value): BTableRestoredFilters {
+  return {
+    text: Object.values(filters.text),
+    number: Object.values(filters.number),
+    list: Object.values(filters.list),
+    date: Object.values(filters.date),
+    id: Object.values(filters.id),
+    sort: filters.sort ? sortEventPayload(filters.sort) : null,
+  }
+}
+
+function sortEventPayload(sort: BTableSort | null): BTableSort {
+  const sortBy = sort?.sortBy?.length
+    ? sort.sortBy
+    : sort?.column && sort?.direction
+      ? [{ column: sort.column, direction: sort.direction }]
+      : []
+  return {
+    column: sortBy[0]?.column ?? null,
+    direction: sortBy[0]?.direction ?? null,
+    sortBy,
+    ordering: sortBy.map((s) => `${s.direction === 'desc' ? '-' : ''}${s.column.replaceAll('.', '__')}`).join(','),
+  }
+}
+
 // Emitted from setup() rather than onMounted(): the host turns this payload into its
 // query params and sends the first request from its own onMounted, which runs later.
 // The filter inputs mount later still (`columnOrder` is only filled on mount), so
 // waiting for them would cost an unfiltered request and a flash of unfiltered rows.
 function emitRestoredFilters() {
-  const restored: BTableRestoredFilters = {
-    text: Object.values(storedFilters.value.text),
-    number: Object.values(storedFilters.value.number),
-    list: Object.values(storedFilters.value.list),
-    date: Object.values(storedFilters.value.date),
-    id: Object.values(storedFilters.value.id),
-    sort: storedFilters.value.sort,
-  }
+  const restored = filtersPayload()
+  const fromUrlPage = urlState?.p && urlState.p > 1 ? urlState.p : undefined
+  if (fromUrlPage) restored.page = fromUrlPage
+  if (fromUrlPage || (urlState?.pp && urlState.pp !== props.perPage)) restored.perPage = urlState?.pp ?? props.perPage
+
   const hasFilter =
     restored.text.length ||
     restored.number.length ||
     restored.list.length ||
     restored.date.length ||
     restored.id.length ||
-    restored.sort
+    restored.sort ||
+    restored.page ||
+    restored.perPage
   if (hasFilter) emit('filters:restored', restored)
 }
 
 emitRestoredFilters()
 
-function loadHiddenColumns() {
-  if (!props.storeTableHeaderInLocalStorage || !props.tableHeaderLocalStorageName) return
-
-  try {
-    const saved = localStorage.getItem(props.tableHeaderLocalStorageName)
-    if (saved) hiddenColumns.value = new Set(JSON.parse(saved))
-  } catch {
-    //
+/**
+ * Tells the host the filters changed several at once (clear all, a saved view).
+ *
+ * A host listening to `update:filters` gets the whole new state in one event, so it
+ * can rebuild its query and send one request. A host written before that event
+ * existed still gets told: the change is replayed through the per-filter events it
+ * already handles (a cleared filter first, then each new one), at the cost of one
+ * event per filter that changed.
+ */
+function emitFiltersChange(reason: BTableFiltersChange['reason'], before: BTableStoredFilters) {
+  const after = storedFilters.value
+  const listeners = instance?.vnode.props ?? {}
+  if (listeners['onUpdate:filters'] || listeners.onUpdateFilters) {
+    emit('update:filters', { ...filtersPayload(after), reason })
+    return
   }
+
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  for (const [column, filter] of Object.entries(before.text)) {
+    if (!same(after.text[column], filter)) emit('update:text-filter', { ...filter, value: '' })
+  }
+  for (const [column, filter] of Object.entries(before.number)) {
+    if (!same(after.number[column], filter))
+      emit('update:number-filter', { ...filter, value: null as unknown as string })
+  }
+  for (const [column, filter] of Object.entries(before.list)) {
+    if (!same(after.list[column], filter)) emit('update:list-filter', { ...filter, values: [] })
+  }
+  for (const [column, filter] of Object.entries(before.date)) {
+    if (!same(after.date[column], filter)) emit('update:date-filter', { ...filter, after: null, before: null })
+  }
+  for (const [column, filter] of Object.entries(before.id)) {
+    if (!same(after.id[column], filter)) emit('update:id-filter', { ...filter, value: null })
+  }
+  for (const [column, filter] of Object.entries(after.text)) {
+    if (!same(before.text[column], filter)) emit('update:text-filter', filter)
+  }
+  for (const [column, filter] of Object.entries(after.number)) {
+    if (!same(before.number[column], filter)) emit('update:number-filter', filter)
+  }
+  for (const [column, filter] of Object.entries(after.list)) {
+    if (!same(before.list[column], filter)) emit('update:list-filter', filter)
+  }
+  for (const [column, filter] of Object.entries(after.date)) {
+    if (!same(before.date[column], filter)) emit('update:date-filter', filter)
+  }
+  for (const [column, filter] of Object.entries(after.id)) {
+    if (!same(before.id[column], filter)) emit('update:id-filter', filter)
+  }
+  if (!props.localSort && !same(before.sort, after.sort)) emit('update:sort', sortEventPayload(after.sort))
+}
+
+function snapshotFilters(): BTableStoredFilters {
+  return JSON.parse(JSON.stringify(storedFilters.value))
+}
+
+// ============================================
+// Column layout: visibility, order, widths
+// ============================================
+
+function loadHiddenColumns() {
+  const saved = readStorage<string[]>(layoutKey(''))
+  if (Array.isArray(saved)) hiddenColumns.value = new Set(saved)
 }
 
 function saveHiddenColumns() {
-  if (!props.storeTableHeaderInLocalStorage || !props.tableHeaderLocalStorageName) return
+  writeStorage(layoutKey(''), [...hiddenColumns.value])
+}
 
-  localStorage.setItem(props.tableHeaderLocalStorageName, JSON.stringify([...hiddenColumns.value]))
+/** Saved keys that still exist, followed by any header added since. */
+function validOrder(saved: unknown): string[] {
+  const validKeys = new Set(props.headers.map((h) => h.key))
+  const filtered = Array.isArray(saved) ? saved.filter((k: string) => validKeys.has(k)) : []
+  const savedSet = new Set(filtered)
+  return [...filtered, ...props.headers.filter((h) => !savedSet.has(h.key)).map((h) => h.key)]
 }
 
 function loadColumnOrder() {
-  if (!props.storeTableHeaderInLocalStorage || !props.tableHeaderLocalStorageName) return
-
-  try {
-    const saved = localStorage.getItem(`${props.tableHeaderLocalStorageName}_order`)
-    if (saved) {
-      const parsed = JSON.parse(saved)
-      const validKeys = new Set(props.headers.map((h) => h.key))
-      const filtered = parsed.filter((k: string) => validKeys.has(k))
-      const savedSet = new Set(filtered)
-      columnOrder.value = [...filtered, ...props.headers.filter((h) => !savedSet.has(h.key)).map((h) => h.key)]
-    }
-  } catch {
-    //
-  }
+  const saved = readStorage<string[]>(layoutKey('_order'))
+  if (Array.isArray(saved)) columnOrder.value = validOrder(saved)
 }
 
 function saveColumnOrder() {
-  if (!props.storeTableHeaderInLocalStorage || !props.tableHeaderLocalStorageName) return
-
-  localStorage.setItem(`${props.tableHeaderLocalStorageName}_order`, JSON.stringify(columnOrder.value))
+  writeStorage(layoutKey('_order'), columnOrder.value)
 }
 
 watch(hiddenColumns, saveHiddenColumns, { deep: true })
 watch(columnOrder, saveColumnOrder, { deep: true })
+
+const columnWidths = ref<Record<string, number>>(readStorage<Record<string, number>>(layoutKey('_widths')) ?? {})
+
+function handleColumnWidths(widths: Record<string, number>) {
+  columnWidths.value = widths
+  if (Object.keys(widths).length) writeStorage(layoutKey('_widths'), widths)
+  else removeStorage(layoutKey('_widths'))
+  emit('update:column-widths', widths)
+}
 
 const visibleHeaders = computed<TableHeader[]>(() => {
   const headerMap = new Map(props.headers.map((h) => [h.key, h]))
@@ -953,11 +1453,13 @@ watch(
 )
 
 function onClickOutside(e: Event) {
-  if (perPageWrapper.value && !perPageWrapper.value.contains(e.target as Node)) {
-    showPerPageDropdown.value = false
-  }
-  if (columnsWrapper.value && !columnsWrapper.value.contains(e.target as Node)) {
-    showColumnsDropdown.value = false
+  const target = e.target as Node
+  if (perPageWrapper.value && !perPageWrapper.value.contains(target)) showPerPageDropdown.value = false
+  if (columnsWrapper.value && !columnsWrapper.value.contains(target)) showColumnsDropdown.value = false
+  // Deleting a view removes the clicked button from the DOM before this runs.
+  const path = typeof (e as MouseEvent).composedPath === 'function' ? (e as MouseEvent).composedPath() : []
+  if (viewsWrapper.value && !path.includes(viewsWrapper.value) && !viewsWrapper.value.contains(target)) {
+    showViewsDropdown.value = false
   }
 }
 
@@ -1006,7 +1508,8 @@ function handlePrint() {
 }
 
 function handleExcel() {
-  emit('click:export-to-excel')
+  if (props.localExport) exportCsv()
+  else emit('click:export-to-excel')
 }
 
 function toggleColumn(key: string) {
@@ -1058,13 +1561,18 @@ function onDragEnd() {
 function resetColumnOrder() {
   columnOrder.value = props.headers.map((h) => h.key)
   hiddenColumns.value = new Set()
+  if (Object.keys(columnWidths.value).length) handleColumnWidths({})
 }
 
 function getRowProps() {
   return {}
 }
 
+// The rows BTable shows (after local filter, search and sort): what the export writes.
+const currentItems = ref<Array<object>>([])
+
 function handleCurrentItems(items: Array<object>) {
+  currentItems.value = items
   emit('update:data', items)
 }
 
@@ -1076,8 +1584,34 @@ function handleUpdateExpanded(arr: Array<object>) {
   emit('update:expanded', arr)
 }
 
+// ============================================
+// Selection + bulk action bar
+// ============================================
+// The bulk action bar is hidden for now; the selection state and clearSelection stay wired up.
+const BULK_BAR_ENABLED = false
+
+const checkedItems = ref<Array<object>>([])
+
 function handleUpdateChecked(arr: Array<object>) {
+  checkedItems.value = arr
   emit('update:checked', arr)
+}
+
+// A new page of data brings new row objects: a selection of rows no longer shown is gone.
+watch(
+  () => props.apiData.results,
+  (rows) => {
+    if (!checkedItems.value.length) return
+    const shown = new Set(rows)
+    checkedItems.value = checkedItems.value.filter(
+      (item) => shown.has(item) && (item as { is_checked?: boolean }).is_checked,
+    )
+  },
+)
+
+function clearSelection() {
+  btableRef.value?.clearChecked()
+  checkedItems.value = []
 }
 
 function handleRowClick(row: object) {
@@ -1097,7 +1631,7 @@ const dataRows = computed(() => props.apiData.results as Array<Record<string, un
 
 // Active local filters, keyed by header `key`. Replaced (not mutated) on change
 // so the `tableItems` computed re-runs and predicates are recompiled once.
-const localFilters = ref<LocalFilterMap>({})
+const localFilters = ref<LocalFilterMap>(sanitizeLocalFilters(urlState?.l))
 
 // Items handed to the table: the raw data when local filtering is off, otherwise
 // the in-memory data after applying every active local filter.
@@ -1116,6 +1650,31 @@ function setLocalFilter(key: string, filter: LocalFilterMap[string] | null) {
   localFilters.value = next
 }
 
+/** The active local filter of a column, when it is of the given type. */
+function localFilterOf<T extends LocalFilter['type']>(key: string, type: T) {
+  const filter = localFilters.value[key]
+  return filter?.type === type ? (filter as Extract<LocalFilter, { type: T }>) : undefined
+}
+
+// A column's `defaultSymbol` is written for the backend (`__icontains`); the local
+// text filter takes the short form. Without one, the local filter starts on "contains".
+const LOCAL_TEXT_SYMBOLS: Record<string, LocalTextSymbol> = {
+  __istartswith: 'sw',
+  __iendswith: 'ew',
+  __icontains: 'co',
+  __iexact: 'ex',
+  __not: 'exc',
+  __comma_separate: 'cs',
+}
+
+function localTextSymbol(symbol?: string): LocalTextSymbol | undefined {
+  if (!symbol) return undefined
+  return (
+    LOCAL_TEXT_SYMBOLS[symbol] ??
+    (Object.values(LOCAL_TEXT_SYMBOLS).includes(symbol as LocalTextSymbol) ? (symbol as LocalTextSymbol) : undefined)
+  )
+}
+
 function applyLocalTextFilter({ key, symbol, value }: { key: string; symbol: LocalTextSymbol; value: string }) {
   setLocalFilter(key, value.trim() ? { type: 'text', symbol, value } : null)
 }
@@ -1131,6 +1690,10 @@ function applyLocalIdFilter({ column, value }: BTableIdFilter) {
 
 function applyLocalListFilter({ key, lookup, values }: { key: string; lookup: LocalListLookup; values: unknown[] }) {
   setLocalFilter(key, values.length ? { type: 'list', lookup, values } : null)
+}
+
+function applyLocalDateFilter({ column, after, before }: BTableDateFilter) {
+  setLocalFilter(column, after && before ? { type: 'date', after, before } : null)
 }
 
 // Each of these stores the very object it emits, so what comes back on the next load
@@ -1166,10 +1729,163 @@ function applyIdFilter(obj: BTableIdFilter) {
   saveStoredFilters()
   emit('update:id-filter', obj)
 }
-function handleSort(obj: BTableSort) {
-  storedFilters.value.sort = obj?.column && obj?.direction ? { column: obj.column, direction: obj.direction } : null
+
+// BTable reports every sort change here (local sort included), and additionally
+// emits `update:sort` when the backend sorts.
+function handleSortState(obj: BTableSort) {
+  storedFilters.value.sort = obj?.sortBy?.length
+    ? { column: obj.column, direction: obj.direction, sortBy: obj.sortBy }
+    : null
   saveStoredFilters()
+}
+function handleSort(obj: BTableSort) {
   emit('update:sort', obj)
+}
+
+// ============================================
+// Filtered columns
+// ============================================
+/**
+ * Keys of the columns that have a filter applied, for the toolbar badge: it counts them and
+ * lists their names, so a filter restored from localStorage (or the URL) on a revisit is
+ * visible at a glance even when its input sits scrolled out of view.
+ */
+const filteredKeys = computed<Set<string>>(() => {
+  if (props.localFilter) return new Set(Object.keys(localFilters.value))
+  const keys = new Set<string>()
+  const filters = storedFilters.value
+  for (const group of [filters.text, filters.number, filters.list, filters.date, filters.id]) {
+    for (const column of Object.keys(group)) keys.add(headerByColumn.value.get(column)?.key ?? column)
+  }
+  return keys
+})
+
+const hasActiveFilters = computed(() => filteredKeys.value.size > 0)
+
+/** Titles of the filtered columns, in header order (the toolbar badge lists them on hover). */
+const filteredColumnTitles = computed(() =>
+  props.headers.filter((header) => filteredKeys.value.has(header.key)).map((header) => header.title || header.key),
+)
+
+/** Drops every filter (the sort stays) and tells the host once, via `update:filters`. */
+function clearAllFilters() {
+  if (props.localFilter) {
+    localFilters.value = {}
+    filterEpoch.value += 1
+    return
+  }
+  const before = snapshotFilters()
+  storedFilters.value = { ...emptyStoredFilters(), sort: storedFilters.value.sort }
+  saveStoredFilters()
+  filterEpoch.value += 1
+  emitFiltersChange('clear-all', before)
+}
+
+// ============================================
+// Saved views
+// ============================================
+const viewsStorageKey = computed(() =>
+  props.tableHeaderLocalStorageName ? `${props.tableHeaderLocalStorageName}_views` : null,
+)
+
+function loadViews(): BTableView[] {
+  if (!props.showViewsBtn) return []
+  const saved = readStorage<BTableView[]>(viewsStorageKey.value)
+  return Array.isArray(saved) ? saved.filter((view) => view && typeof view.name === 'string') : []
+}
+
+const views = ref<BTableView[]>(loadViews())
+const newViewName = ref('')
+
+function persistViews() {
+  writeStorage(viewsStorageKey.value, views.value)
+  emit('update:views', views.value)
+}
+
+/** Saves how the table looks now; a view with the same name is replaced. */
+function saveCurrentView() {
+  const name = newViewName.value.trim()
+  if (!name) return
+  const view: BTableView = JSON.parse(
+    JSON.stringify({
+      name,
+      filters: storedFilters.value,
+      local: localFilters.value,
+      hidden: [...hiddenColumns.value],
+      order: columnOrder.value,
+      widths: columnWidths.value,
+    }),
+  )
+  const index = views.value.findIndex((existing) => existing.name === name)
+  views.value = index === -1 ? [...views.value, view] : views.value.map((v, i) => (i === index ? view : v))
+  newViewName.value = ''
+  persistViews()
+}
+
+function deleteView(name: string) {
+  views.value = views.value.filter((view) => view.name !== name)
+  persistViews()
+}
+
+function applyView(view: BTableView) {
+  showViewsDropdown.value = false
+
+  columnOrder.value = validOrder(view.order)
+  const validKeys = new Set(props.headers.map((h) => h.key))
+  hiddenColumns.value = new Set((view.hidden ?? []).filter((key) => validKeys.has(key)))
+  const widths = Object.fromEntries(Object.entries(view.widths ?? {}).filter(([key]) => validKeys.has(key)))
+  if (JSON.stringify(widths) !== JSON.stringify(columnWidths.value)) handleColumnWidths(widths)
+
+  if (props.localFilter) {
+    localFilters.value = sanitizeLocalFilters(view.local)
+    storedFilters.value = { ...storedFilters.value, sort: sanitizeFilters({ sort: view.filters?.sort }).sort }
+    saveStoredFilters()
+    filterEpoch.value += 1
+    return
+  }
+
+  const before = snapshotFilters()
+  storedFilters.value = sanitizeFilters(view.filters)
+  saveStoredFilters()
+  filterEpoch.value += 1
+  emitFiltersChange('view', before)
+}
+
+// ============================================
+// URL sync: keep the URL in step with the state
+// ============================================
+watch([storedFilters, localFilters, () => props.page, () => props.perPage], writeUrlState, { deep: true })
+
+// ============================================
+// Built-in CSV export (localExport)
+// ============================================
+function exportValue(header: TableHeader, item: object, index: number) {
+  if (header.key === 'counter_column') return index + 1
+  const value = cellValue(item as Record<string, unknown>, header.key)
+  return header.exportFormatter ? header.exportFormatter(value, item) : value
+}
+
+/** Downloads `rows` (default: the rows on screen) as CSV, in the columns and order shown. */
+function exportCsv(rows: Array<object> = currentItems.value) {
+  const columns = pinOrder(visibleHeaders.value).filter((header) => header.exportable !== false)
+  const csv = toCsv([
+    columns.map((header) => header.title || header.key),
+    ...rows.map((item, index) => columns.map((header) => exportValue(header, item, index))),
+  ])
+  // The user's own calendar day (toISOString would give the UTC one).
+  const now = new Date()
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+  downloadCsv(props.exportFileName || `${props.title || props.tableHeaderLocalStorageName || 'export'}-${date}`, csv)
+}
+
+// ============================================
+// Template helpers
+// ============================================
+type AttrsFn = (header: TableHeader, clip?: boolean) => Record<string, unknown>
+
+/** A header's own `headerProps` merged with what BTable adds (pinning, width, sort, keyboard). */
+function withHeaderProps(header: TableHeader, attrs: AttrsFn) {
+  return mergeProps((header.headerProps ?? {}) as Record<string, unknown>, attrs(header))
 }
 
 function formatNumber(number: number | string, defaultVal = null, showAllDecimalPoints = false) {
@@ -1187,6 +1903,9 @@ function formatNumber(number: number | string, defaultVal = null, showAllDecimal
 
 defineExpose({
   resetColumnOrder,
+  clearAllFilters,
+  clearSelection,
+  exportCsv,
 })
 </script>
 
@@ -1214,13 +1933,16 @@ defineExpose({
       user-select: none;
     }
 
+    // same yellow as a filtered column's filter cell (`--b-active-filter-bg-color` in BTable)
     &--light {
+      --b-active-filter-bg-color: #ffd32b66;
       color: #505050;
 
       .b-dt__toolbar-left,
       .b-dt__perpage-btn,
       .b-dt__pager,
-      .b-dt__count-badge {
+      .b-dt__count-badge,
+      .b-dt__filtered-list {
         background-color: #f5f5f5;
         border-color: rgba(0, 0, 0, 0.08);
         color: #444;
@@ -1245,12 +1967,14 @@ defineExpose({
     }
 
     &--dark {
+      --b-active-filter-bg-color: #ffbe2e4f;
       color: #fff;
 
       .b-dt__toolbar-left,
       .b-dt__perpage-btn,
       .b-dt__pager,
-      .b-dt__count-badge {
+      .b-dt__count-badge,
+      .b-dt__filtered-list {
         background-color: rgba(45, 45, 45, 1);
         border-color: rgba(255, 255, 255, 0.08);
         color: #ddd;
@@ -1290,6 +2014,55 @@ defineExpose({
 
   &__toolbar-slot {
     width: 100%;
+  }
+
+  // toolbar tooltips: the native `title` tooltip waits about a second (the browser decides, it can't be
+  // changed), so these are drawn in CSS and show after 750ms
+  [data-tooltip] {
+    position: relative;
+
+    &::after {
+      content: attr(data-tooltip);
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      padding: 4px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.3;
+      white-space: nowrap;
+      color: #fff;
+      background-color: rgba(33, 33, 33, 0.94);
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition:
+        opacity 0.12s,
+        visibility 0.12s;
+    }
+
+    &:hover::after {
+      opacity: 1;
+      visibility: visible;
+      transition-delay: 750ms;
+    }
+
+    // a button whose dropdown is open doesn't cover it with its tooltip
+    &[aria-expanded='true']::after {
+      display: none;
+    }
+  }
+
+  // near the toolbar's end edge: anchor the tooltip to the button's end so it stays on screen
+  [data-tooltip-align='end']::after {
+    left: auto;
+    right: auto;
+    inset-inline-end: 0;
+    transform: none;
   }
 
   &__toolbar-right {
@@ -1487,6 +2260,74 @@ defineExpose({
   }
 
   // total records shown in a circular badge (grows to a pill for long numbers)
+  // ---- filtered columns badge + hover list
+  &__filtered {
+    position: relative;
+    border-radius: 999px;
+    outline: none;
+
+    &:hover .b-dt__filtered-list,
+    &:focus-visible .b-dt__filtered-list {
+      display: block;
+    }
+
+    &:focus-visible .b-dt__filtered-badge {
+      box-shadow: 0 0 0 2px #ffbe2e;
+    }
+  }
+
+  &__filtered-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: inherit;
+    background-color: var(--b-active-filter-bg-color);
+    border: 1px solid #ffbe2e80;
+    border-radius: 999px;
+    box-sizing: border-box;
+    cursor: default;
+  }
+
+  &__filtered-list {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    inset-inline-start: 0;
+    z-index: 20;
+    min-width: 160px;
+    max-width: 280px;
+    padding: 6px 0;
+    border: 1px solid;
+    border-radius: 8px;
+    font-size: 13px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      padding: 4px 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  &__filtered-title {
+    padding: 2px 12px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    opacity: 0.6;
+  }
+
   &__count-badge {
     display: inline-flex;
     align-items: center;
@@ -1551,6 +2392,136 @@ defineExpose({
   &__btn-disabled {
     pointer-events: none;
     opacity: 0.6;
+  }
+  &__filter-cell {
+    height: 30px !important;
+  }
+
+  // ---- saved views panel (shares the column dropdown's look)
+  &__views {
+    min-width: 220px;
+  }
+
+  &__views-empty {
+    padding: 8px 14px;
+    font-size: 12px;
+    opacity: 0.65;
+  }
+
+  &__view-item {
+    justify-content: space-between;
+    gap: 8px;
+    border-radius: 8px;
+  }
+
+  &__view-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__view-delete {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    padding: 0;
+    color: inherit;
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    opacity: 0.5;
+
+    &:hover {
+      opacity: 1;
+      background-color: rgba(127, 127, 127, 0.18);
+    }
+  }
+
+  &__views-form {
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px 8px;
+    border-top: 1px solid rgba(127, 127, 127, 0.2);
+  }
+
+  &__views-input {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 12px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid rgba(127, 127, 127, 0.35);
+    border-radius: 13px;
+    outline: none;
+
+    &:focus {
+      border-color: #2196f3;
+    }
+  }
+
+  &__views-save {
+    width: auto;
+    padding: 0 12px;
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  }
+
+  // ---- bulk action bar
+  &__bulk {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 4px 12px;
+    font-size: 13px;
+
+    &--light {
+      background-color: #e8f0fe;
+      color: #174ea6;
+    }
+
+    &--dark {
+      background-color: rgba(138, 180, 248, 0.16);
+      color: #d2e3fc;
+    }
+  }
+
+  &__bulk-count {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  &__bulk-actions {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__bulk-clear {
+    padding: 4px 10px;
+    font-size: 12px;
+    color: inherit;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 14px;
+    cursor: pointer;
+    opacity: 0.85;
+    white-space: nowrap;
+
+    &:hover {
+      opacity: 1;
+    }
   }
 }
 

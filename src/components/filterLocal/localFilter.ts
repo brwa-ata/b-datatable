@@ -2,8 +2,8 @@
  * Local (client-side) filtering logic for BDatatable.
  *
  * These helpers operate on the full backend response that is already held in
- * memory, so text / number / list filters can be applied without issuing a new
- * request to the backend.
+ * memory, so text / number / list / date filters can be applied without issuing
+ * a new request to the backend.
  *
  * Performance note: each active filter is compiled into a predicate exactly once
  * (when the filter set changes), then every row is tested against those compiled
@@ -33,7 +33,14 @@ export interface LocalListFilter {
   values: Array<unknown>
 }
 
-export type LocalFilter = LocalTextFilter | LocalNumberFilter | LocalListFilter
+/** Inclusive range of calendar days, both ends `'YYYY-MM-DD'`. */
+export interface LocalDateFilter {
+  type: 'date'
+  after: string
+  before: string
+}
+
+export type LocalFilter = LocalTextFilter | LocalNumberFilter | LocalListFilter | LocalDateFilter
 
 /** Map of header `key` -> the active filter applied to that column. */
 export type LocalFilterMap = Record<string, LocalFilter>
@@ -43,9 +50,46 @@ type Predicate = (row: Row) => boolean
 
 const PASS: Predicate = () => true
 
+/**
+ * A row's value for a header key. Plain keys are read directly; dot-notation keys
+ * ("branch.name") walk the path, stopping at the first missing link -- the same
+ * rule BTable uses to render the cell, so a filter matches what the user sees.
+ */
+export function cellValue(row: Row, key: string): unknown {
+  if (row === null || row === undefined) return undefined
+  if (key in row) return row[key]
+  return key
+    .split('.')
+    .reduce<unknown>(
+      (acc, part) => (acc === null || acc === undefined ? undefined : (acc as Record<string, unknown>)[part]),
+      row,
+    )
+}
+
 /** Lower-cased string form of a cell value, with null/undefined treated as ''. */
 function toText(value: unknown): string {
   return value === null || value === undefined ? '' : String(value).toLowerCase()
+}
+
+function pad(n: number) {
+  return String(n).padStart(2, '0')
+}
+
+/**
+ * The calendar day of a cell value as `'YYYY-MM-DD'`, or null when it is not a date.
+ * A value that already starts with a `YYYY-MM-DD` day (a date, or an ISO date-time
+ * such as `2026-01-31T23:30:00+03:00`) keeps that day as written: converting it
+ * through `Date` would move late-evening times to the next day in other time zones.
+ */
+export function toDay(value: unknown): string | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'string') {
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(value)
+    if (match) return match[1]
+  }
+  const date = value instanceof Date ? value : new Date(value as string | number)
+  if (Number.isNaN(date.getTime())) return null
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 function buildTextPredicate(key: string, symbol: LocalTextSymbol, rawValue: string): Predicate {
@@ -54,13 +98,13 @@ function buildTextPredicate(key: string, symbol: LocalTextSymbol, rawValue: stri
 
   switch (symbol) {
     case 'sw':
-      return (row) => toText(row[key]).startsWith(query)
+      return (row) => toText(cellValue(row, key)).startsWith(query)
     case 'ew':
-      return (row) => toText(row[key]).endsWith(query)
+      return (row) => toText(cellValue(row, key)).endsWith(query)
     case 'ex':
-      return (row) => toText(row[key]) === query
+      return (row) => toText(cellValue(row, key)) === query
     case 'exc':
-      return (row) => !toText(row[key]).includes(query)
+      return (row) => !toText(cellValue(row, key)).includes(query)
     case 'cs': {
       // "comma separate": match a row when its value contains ANY of the terms.
       const terms = query
@@ -69,13 +113,13 @@ function buildTextPredicate(key: string, symbol: LocalTextSymbol, rawValue: stri
         .filter(Boolean)
       if (!terms.length) return PASS
       return (row) => {
-        const text = toText(row[key])
+        const text = toText(cellValue(row, key))
         return terms.some((term) => text.includes(term))
       }
     }
     case 'co':
     default:
-      return (row) => toText(row[key]).includes(query)
+      return (row) => toText(cellValue(row, key)).includes(query)
   }
 }
 
@@ -87,18 +131,18 @@ function buildNumberPredicate(key: string, symbol: LocalNumberSymbol, rawValue: 
 
   switch (symbol) {
     case '>':
-      return (row) => Number(row[key]) > target
+      return (row) => Number(cellValue(row, key)) > target
     case '>=':
-      return (row) => Number(row[key]) >= target
+      return (row) => Number(cellValue(row, key)) >= target
     case '<':
-      return (row) => Number(row[key]) < target
+      return (row) => Number(cellValue(row, key)) < target
     case '<=':
-      return (row) => Number(row[key]) <= target
+      return (row) => Number(cellValue(row, key)) <= target
     case '!=':
-      return (row) => Number(row[key]) !== target
+      return (row) => Number(cellValue(row, key)) !== target
     case '=':
     default:
-      return (row) => Number(row[key]) === target
+      return (row) => Number(cellValue(row, key)) === target
   }
 }
 
@@ -106,9 +150,19 @@ function buildListPredicate(key: string, lookup: LocalListLookup, values: Array<
   if (!values.length) return PASS
   const set = new Set(values)
   if (lookup === 'not_in') {
-    return (row) => !set.has(row[key])
+    return (row) => !set.has(cellValue(row, key))
   }
-  return (row) => set.has(row[key])
+  return (row) => set.has(cellValue(row, key))
+}
+
+function buildDatePredicate(key: string, after: string, before: string): Predicate {
+  if (!after || !before) return PASS
+  // `YYYY-MM-DD` strings sort like the dates they name, so plain comparison works.
+  const [from, to] = after <= before ? [after, before] : [before, after]
+  return (row) => {
+    const day = toDay(cellValue(row, key))
+    return day !== null && day >= from && day <= to
+  }
 }
 
 function compileFilter(key: string, filter: LocalFilter): Predicate {
@@ -119,6 +173,8 @@ function compileFilter(key: string, filter: LocalFilter): Predicate {
       return buildNumberPredicate(key, filter.symbol, filter.value)
     case 'list':
       return buildListPredicate(key, filter.lookup, filter.values)
+    case 'date':
+      return buildDatePredicate(key, filter.after, filter.before)
     default:
       return PASS
   }
@@ -147,7 +203,7 @@ export function uniqueColumnValues<T extends Row>(data: ReadonlyArray<T>, key: s
   const result: unknown[] = []
 
   for (const row of data) {
-    const value = row[key]
+    const value = cellValue(row, key)
     if (value === null || value === undefined || value === '') continue
     if (!seen.has(value)) {
       seen.add(value)

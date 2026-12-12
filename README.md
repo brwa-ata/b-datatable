@@ -153,6 +153,158 @@ import BDatatablePlugin from 'b-datatable'
 app.use(BDatatablePlugin, { locale: 'ckb' })
 ```
 
+## Filtered columns
+
+A column with an applied filter has its filter cell highlighted in yellow; the column header is left as
+is. Beside the toolbar actions a badge in the same yellow shows how many columns are filtered; hovering
+(or focusing) it lists their names. Restored filters (localStorage or the URL) count too, so on a
+revisit you can see at a glance which columns are filtered.
+
+## Bulk filter changes
+
+"Clear filters" and applying a saved view change several filters at once. They emit
+**`update:filters`** once, with the whole new state:
+
+```
+<BDatatable :headers="headers" @update:filters="handleFiltersChange" />
+
+function handleFiltersChange(obj) {
+  // obj = { text: [], number: [], list: [], date: [], id: [], sort: {...} | null, reason: 'clear-all' | 'view' }
+  clearFilterQueryParams()       // drop every filter param you set
+  handleFiltersRestored(obj)     // then apply it like a restore
+  getData()
+}
+```
+
+A host that does not listen to `update:filters` still gets told: the change is replayed through the
+per-filter events (one per filter that changed).
+
+With filters applied and no rows, the table shows "No results match the applied filters" with a
+"Clear filters" button; with no filters it shows the `no-data` slot (default: "No results found").
+
+## Local date filter
+
+`filterType: 'date'` also works with `localFilter`: it keeps the rows whose value falls in the picked
+range (both days included). Values can be `'YYYY-MM-DD'`, an ISO date-time (its written day is used, so
+time zones never shift it), a timestamp or a `Date`. Local filters now also read dot keys (`branch.name`).
+
+## Pinned columns
+
+```
+{ title: 'ID', key: 'id', fixed: 'start' },
+{ title: '', key: 'actions', fixed: 'end' },
+```
+
+Pinned columns move to their edge and stay visible while scrolling sideways (mirrored in RTL). Pinned
+cells paint a background so the scrolling columns slide under them: if your page is not white (light) /
+`rgb(24, 24, 24)` (dark), set it with `.b__table-wrapper { --b-table-body-bg: ... }`.
+
+Checked rows (`show-select`) are highlighted; change the color with `--b-row-selected-bg`.
+
+## Column resizing
+
+`resizable-columns` (or `resizable: true` / `false` on one header) adds a drag handle to each header's
+edge. Double-click the handle to give the column back its natural width. The widths are emitted as
+`update:column-widths` and, with `storeTableHeaderInLocalStorage`, remembered under `<name>_widths`;
+"Restore Default" in the columns menu resets them.
+
+## Multi-column sort
+
+With `multi-sort`, Shift+click a header to add it as a further sort column (a small number shows each
+column's priority). `update:sort` now carries every sorted column, plus a Django-ready `ordering`:
+
+```
+// { column: 'status', direction: 'asc',
+//   sortBy: [{ column: 'status', direction: 'asc' }, { column: 'input_date', direction: 'desc' }],
+//   ordering: 'status,-input_date' }      // dot keys become lookups: 'branch.name' -> 'branch__name'
+queryParams.ordering = obj.ordering || '-id'
+```
+
+`column` / `direction` are still the first sorted column, so existing handlers keep working.
+
+<!-- Bulk actions are hidden for now (BULK_BAR_ENABLED in BDatatable.vue).
+
+## Bulk actions
+
+With `show-select`, checking rows shows a bar with the count, your buttons, and "Clear selection":
+
+```
+<BDatatable show-select ...>
+  <template #bulk-actions="{ items, count, clear, exportCsv }">
+    <button @click="deleteMany(items).then(clear)">Delete {{ count }}</button>
+    <button @click="exportCsv()">Export selected</button>
+  </template>
+</BDatatable>
+```
+-->
+
+## Saved views
+
+`show-views-btn` (needs `table-header-local-storage-name`) adds a toolbar button to save the current
+filters, sort, visible columns, column order and widths under a name, and to switch back to
+any of them later. Views are kept in localStorage under `<name>_views` and emitted as `update:views`.
+Applying a view emits `update:filters` with `reason: 'view'`.
+
+## Filters in the URL
+
+`sync-filters-with-url` keeps the filters, sort, page and page size in one query parameter (named by
+`url-param-name`, else `table-header-local-storage-name`, else `table`), so a copied link opens the
+same view. On load the URL wins over localStorage, and its state comes through `filters:restored` —
+with `page` / `perPage` added when the link had them. The URL is updated with `replaceState`
+(keeping `history.state`, so Vue Router is not disturbed): filtering does not add back-button entries.
+
+## Built-in CSV export
+
+`local-export` makes the Excel button download the rows on screen (after local filters, search and
+sort) as a UTF-8 CSV that Excel opens directly, in the visible columns and their order. It no longer
+emits `click:export-to-excel` then. Per column: `exportable: false` leaves it out, and
+`exportFormatter: (value, item) => ...` decides what is written. `export-file-name` names the file.
+`exportCsv(rows?)` is also exposed on the component ref.
+
+## Keyboard navigation
+
+On by default (`:keyboard-navigation="false"` to turn off). Rows are reachable with Tab, then:
+↑ ↓ Page Up/Down Home End move, Enter clicks the row (`click:row`), Space checks it, → ← expand and
+collapse (mirrored in RTL), F2 edits the first editable cell. Sortable headers sort with Enter / Space.
+
+## Inline editing
+
+```
+{ title: 'Qty', key: 'quantity', editable: 'number' }   // true / 'text' / 'number'
+```
+
+Click a cell (or F2 on a row) to edit; Enter or leaving the cell saves, Escape cancels. The table
+never writes to the row: it emits `update:cell` and you save and update the row yourself:
+
+```
+async function handleCellEdit({ item, key, value, oldValue }) {
+  await api.patch(item.id, { [key]: value })
+  item[key] = value
+}
+```
+
+## Copying cells
+
+With `copy-on-cell-click`, hovering a cell for 300ms shows a copy button in it. Clicking the button copies
+the cell's text and shows a check mark. On an editable cell the button copies; a click anywhere else in the
+cell edits it.
+
+## Row grouping
+
+```
+<BDatatable group-by="branch.name" ... />
+{ title: 'Total', key: 'total', groupTotal: 'sum' }   // 'sum' | 'avg' | 'min' | 'max' | 'count' | (items) => value
+```
+
+Rows are grouped by a header key with a collapsible row per group showing its count and each column's
+`groupTotal`. Grouping works on the rows loaded (one page when the backend paginates). Customise the
+label with the `group-header` slot (`{ value, items, count, collapsed }`).
+
+## Error state
+
+Pass `error` (`true` for the built-in message, or your own text) to show it in place of the rows with a
+Retry button that emits `click:retry`. Replace the whole thing with the `error` slot (`{ error, retry }`).
+
 ## How to use
 
 | simple table with local sort, filter and search
@@ -232,6 +384,9 @@ npm install
 ```sh
 npm run dev
 ```
+
+Open `/?demo=local` for a page with generated rows (no backend) that shows grouping, editing,
+pinned columns, the CSV export and the other local features.
 
 ### Compile and Minify for Production
 

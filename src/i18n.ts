@@ -48,6 +48,20 @@ const en = {
   expandRow: 'Expand row',
   selectAll: 'Select all',
   selectRow: 'Select row',
+  copy: 'Copy',
+  copied: 'Copied',
+  clearFilters: 'Clear filters',
+  filteredColumns: 'Filtered columns',
+  noResultsForFilters: 'No results match the applied filters',
+  clearSelection: 'Clear selection',
+  savedViews: 'Saved views',
+  noSavedViews: 'No saved views yet',
+  viewName: 'View name',
+  save: 'Save',
+  deleteView: 'Delete view',
+  resizeColumn: 'Resize column',
+  loadFailed: 'The data could not be loaded',
+  retry: 'Retry',
 }
 
 export type BMessageKey = keyof typeof en
@@ -90,6 +104,20 @@ const ckb: BMessages = {
   expandRow: 'فراوانکردنی ڕیز',
   selectAll: 'هەڵبژاردنی هەموو',
   selectRow: 'هەڵبژاردنی ڕیز',
+  copy: 'کۆپیکردن',
+  copied: 'کۆپیکرا',
+  clearFilters: 'پاککردنەوەی فلتەرەکان',
+  filteredColumns: 'ستوونە فلتەرکراوەکان',
+  noResultsForFilters: 'هیچ ئەنجامێک لەگەڵ فلتەرەکان ناگونجێت',
+  clearSelection: 'لابردنی هەڵبژاردن',
+  savedViews: 'بینینە پاشەکەوتکراوەکان',
+  noSavedViews: 'هێشتا هیچ بینینێک پاشەکەوت نەکراوە',
+  viewName: 'ناوی بینین',
+  save: 'پاشەکەوتکردن',
+  deleteView: 'سڕینەوەی بینین',
+  resizeColumn: 'گۆڕینی پانی ستوون',
+  loadFailed: 'داتاکان بار نەکران',
+  retry: 'دووبارە هەوڵبدەرەوە',
 }
 
 const ar: BMessages = {
@@ -128,6 +156,20 @@ const ar: BMessages = {
   expandRow: 'توسيع الصف',
   selectAll: 'تحديد الكل',
   selectRow: 'تحديد الصف',
+  copy: 'نسخ',
+  copied: 'تم النسخ',
+  clearFilters: 'مسح عوامل التصفية',
+  filteredColumns: 'الأعمدة المفلترة',
+  noResultsForFilters: 'لا توجد نتائج تطابق عوامل التصفية',
+  clearSelection: 'إلغاء التحديد',
+  savedViews: 'طرق العرض المحفوظة',
+  noSavedViews: 'لا توجد طرق عرض محفوظة بعد',
+  viewName: 'اسم طريقة العرض',
+  save: 'حفظ',
+  deleteView: 'حذف طريقة العرض',
+  resizeColumn: 'تغيير عرض العمود',
+  loadFailed: 'تعذر تحميل البيانات',
+  retry: 'إعادة المحاولة',
 }
 
 export type BLocale = 'en' | 'ckb' | 'ar'
@@ -192,7 +234,7 @@ export function createLocaleContext(
 
   function t(key: BMessageKey, params?: Record<string, string | number>) {
     const override = source().messages?.[key]
-    let text = override ?? (parent && !source().locale ? parent.t(key) : messages[locale.value][key] ?? en[key])
+    let text = override ?? (parent && !source().locale ? parent.t(key) : (messages[locale.value][key] ?? en[key]))
     if (params) {
       for (const [name, value] of Object.entries(params)) text = text.replaceAll(`{${name}}`, String(value))
     }

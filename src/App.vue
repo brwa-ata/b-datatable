@@ -45,6 +45,9 @@
       store-filters-in-local-storage
       table-header-local-storage-name="my-stock-header"
       show-select
+      multi-sort
+      resizable-columns
+      show-views-btn
       @click:export-to-excel="handleExportToExcel()"
       @click:reset="handleReset()"
       @click:search="handleSearch()"
@@ -63,7 +66,25 @@
       @update:per-page="handleUpdatePerPage"
       @update:checked="handleUpdateChecked"
       @filters:restored="handleFiltersRestored"
+      @update:filters="handleFiltersChange"
     >
+      <template #id="{ item }">
+        <span>{{ item.id }}</span>
+        <span
+          v-if="item.is_audited"
+          title="Audited"
+          style="color: #fb8c00; margin-inline-start: 4px"
+        >
+          &#128274;
+        </span>
+      </template>
+
+      <template #[`inventory.name`]="{ item }">
+        <div style="white-space: nowrap">{{ item.inventory.name }}</div>
+      </template>
+      <template #[`partner.name`]="{ item }">
+        <div style="white-space: nowrap">{{ item.partner.name }}</div>
+      </template>
       <template #invoice_no="{ item }">
         <span style="color: #2196f3">{{ item.invoice_no }}</span>
       </template>
@@ -89,17 +110,18 @@
       <template #net_price="{ item }">
         <span>{{ Number(item.net_price).toLocaleString('en-us') }}</span>
       </template>
-      <template #net_price_fc="{ item }">
-        <span>{{ Number(item.net_price_fc).toLocaleString('en-us') }}</span>
-      </template>
-      <template #total_quantity="{ item }">
-        <span>{{ Number(item.total_quantity).toLocaleString('en-us') }}</span>
-      </template>
-      <template #total_bonus="{ item }">
-        <span>{{ Number(item.total_bonus).toLocaleString('en-us') }}</span>
+      <template #discount="{ item }">
+        <span v-if="item.discount">%{{ item.discount }}</span>
       </template>
       <template #minus="{ item }">
         <span>{{ Number(item.minus).toLocaleString('en-us') }}</span>
+      </template>
+
+      <template #invoice_status="{ item }">
+        <span :style="{ color: invoiceStatusColors[item.invoice_status] }">{{ item.invoice_status }}</span>
+      </template>
+      <template #status="{ item }">
+        <span :style="{ color: saleStatusColors[item.status] ?? '#9e9e9e' }">{{ capitalize(item.status) }}</span>
       </template>
 
       <template #input_date="{ item }">
@@ -129,6 +151,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import BDatatable from './components/BDatatable.vue'
+import { seedBranches, seedCustomers, seedInventories, seedUsers } from './demo/merySeed'
 import type {
   BTableRestoredFilters,
   TableHeader,
@@ -140,107 +163,35 @@ import type {
   BTableListFilter,
   BTableDateFilter,
   BTableIdFilter,
+  BTableFiltersChange,
   Theme,
 } from './types'
 
-interface Inventory {
-  id: number
-  name: string
-}
-
-interface Supplier {
-  id: number
-  name: string
-  code?: string
-  type?: number
-  phone?: string | null
-}
-
-const branchList = ref([
-  {
-    id: 1,
-    name: 'Main',
-    prefix: 'M',
-    color: null,
-    created_at: '2025-01-11T02:09:55.877045+03:00',
-  },
-])
-const invList = ref<Inventory[]>([
-  { id: 1, name: 'Main Inventory' },
-  { id: 2, name: 'Second Inventory' },
-  { id: 3, name: 'Maxzany mandwby 1' },
-  { id: 4, name: 'مەخزەنی سیداد' },
-  { id: 5, name: 'MAXZANI said' },
-  { id: 6, name: 'maxzani omer' },
-  { id: 7, name: 'مەخزەنی رابەر' },
-  { id: 8, name: 'jamal1' },
-  { id: 9, name: 'sidad1' },
-  { id: 10, name: 'saed1' },
-  { id: 11, name: 'abdulrahman1' },
-  { id: 12, name: 'rebin1' },
-  { id: 13, name: 'mustafa' },
-  { id: 14, name: 'ali1' },
-])
+// lookup lists of the mery_seed tenant, so the list filters send ids the backend knows
+const branchList = ref(seedBranches)
+const invList = ref(seedInventories)
 const cashDebitList = ref([
   { title: 'Cash', value: true },
   { title: 'Debit', value: false },
 ])
-const customerList = ref<Supplier[]>([
-  { id: 1, name: 'General', phone: null },
-  { id: 76, name: 'مارکیت مستەفا 3', phone: '0750' },
-  { id: 75, name: 'مارکیت مستەفا 2', phone: '0750' },
-  { id: 74, name: 'مارکیت مستەفا 1', phone: '0750' },
-  { id: 73, name: 'مارکیت علی 12', phone: '0750' },
-  { id: 72, name: 'مارکیت احمد 12', phone: '07504' },
-  { id: 71, name: 'مارکیت محمد 12', phone: '07504' },
-  { id: 70, name: 'مارکیت علی 1111', phone: '0750' },
-  { id: 69, name: 'مارکیت محمد 1111', phone: '0750' },
-  { id: 68, name: 'مارکیت احمد 1111', phone: '0750' },
-  { id: 67, name: 'مارکیت علی 111', phone: '0750' },
-  { id: 66, name: 'مارکیت احمد 111', phone: '00750' },
-  { id: 65, name: 'مارکیت محمد 111', phone: '0750' },
-  { id: 64, name: 'مارکیت علی 11', phone: '0750' },
-  { id: 63, name: 'مارکیت محمد 11', phone: '0750' },
-  { id: 62, name: 'مارکیت احمد 11', phone: '0751' },
-  { id: 61, name: 'مارکیت علی 1', phone: '750' },
-  { id: 60, name: 'مارکیت احمد 1', phone: '0750' },
-  { id: 59, name: 'مارکیت محمد 1', phone: '0750' },
-  { id: 53, name: 'مارکیت علی 2', phone: '0750' },
-  { id: 52, name: 'مارکیت ناوزاد', phone: '0750' },
-  { id: 51, name: 'مرکیت محمد', phone: '0750' },
-  { id: 50, name: 'مارکیت خۆشناو', phone: '0750' },
-  { id: 49, name: 'مارکیت تیم مارت', phone: '07500' },
-  { id: 48, name: 'مارکیت ئادەم', phone: '09877' },
-  { id: 47, name: 'مارکیت هیوا', phone: '9898698' },
-  { id: 46, name: 'test3', phone: null },
-  { id: 45, name: 'test2', phone: null },
-  { id: 44, name: 'test1', phone: null },
-  { id: 43, name: 'تیمارتی نازناز', phone: '4444' },
-  { id: 42, name: 'مارکیت مستەفا', phone: '0750' },
-  { id: 41, name: 'مارکیت سعید', phone: '0750' },
-  { id: 40, name: 'مارکیت علی', phone: '0750' },
-  { id: 39, name: 'مارکیت جەمال', phone: '0750' },
-  { id: 38, name: 'مارکیت سیداد', phone: '0750' },
-  { id: 37, name: 'مارکیت احمد', phone: '0750' },
-  { id: 29, name: 'مارکێتی هەوار', phone: null },
-  { id: 28, name: 'markety shaxy', phone: null },
-  { id: 27, name: 'markety dldar', phone: null },
-  { id: 23, name: 'محمد 1', phone: '' },
-  { id: 22, name: 'رێکار صاڵح', phone: '١٢٣٤٥٦٧' },
-  { id: 21, name: 'محمد', phone: null },
-  { id: 19, name: 'رێکار', phone: '132' },
-  { id: 17, name: 'کاک هیوا ساڵح', phone: '02121231' },
-  { id: 15, name: 'کۆمپانیای رابەر', phone: '07707423031' },
-  { id: 12, name: 'rabar', phone: '07707423031' },
-  { id: 9, name: 'Meri', phone: null },
-  { id: 8, name: 'Miss Rock', phone: null },
-  { id: 7, name: 'lana', phone: null },
-  { id: 6, name: 'mohammad', phone: null },
-  { id: 5, name: 'kawan lavender', phone: '07704364422' },
-])
+const customerList = ref(seedCustomers)
+
+const invoiceStatusColors: Record<string, string> = { Paid: '#4caf50', Unpaid: '#ff5252', 'Partial Paid': '#fb8c00' }
+const saleStatusColors: Record<string, string> = { completed: '#4caf50', pending: '#fb8c00' }
+function capitalize(value?: string | null) {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : ''
+}
 
 const headers = ref<TableHeader[]>([
-  { title: 'ID', key: 'id', column: 'id', sortable: true, filterType: 'id', headerProps: { style: 'width: 55px' } },
+  {
+    title: 'ID',
+    key: 'id',
+    column: 'id',
+    sortable: true,
+    filterType: 'id',
+    fixed: 'start',
+    headerProps: { style: 'width: 55px' },
+  },
   {
     title: 'Branch',
     key: 'branch.name',
@@ -287,13 +238,17 @@ const headers = ref<TableHeader[]>([
       { id: 2, code: 'USD', name: 'USD' },
     ],
   },
-  { title: 'Total Price', key: 'total_price', sortable: true, column: 'total_price', filterType: 'number' },
+  {
+    title: 'Total Price',
+    key: 'total_price',
+    sortable: true,
+    column: 'total_price',
+    filterType: 'number',
+    editable: true,
+  },
   { title: 'Discount', key: 'discount', sortable: true, column: 'discount', filterType: 'number' },
   { title: 'Minus', key: 'minus', sortable: true, column: 'minus', filterType: 'number' },
   { title: 'Net Price', key: 'net_price', sortable: true, column: 'net_price', filterType: 'number' },
-  { title: 'Net Price (FC)', key: 'net_price_fc', sortable: true, column: 'net_price_fc', filterType: 'number' },
-  { title: 'Total Quantity', key: 'total_quantity', sortable: true, column: 'total_quantity', filterType: 'number' },
-  { title: 'Total Bonus', key: 'total_bonus', sortable: true, column: 'total_bonus', filterType: 'number' },
   {
     title: 'Status',
     key: 'invoice_status',
@@ -328,25 +283,7 @@ const headers = ref<TableHeader[]>([
     sortable: false,
     column: 'user',
     filterType: 'list',
-    list: [
-      { id: 16, username: 'mustafa1' },
-      { id: 6, username: 'ali ' },
-      { id: 7, username: 'mustafa' },
-      { id: 14, username: 'abdulrahman1' },
-      { id: 2, username: 'cashier1' },
-      { id: 3, username: 'cashier2' },
-      { id: 1, username: 'superadmin' },
-      { id: 5, username: 'sidad' },
-      { id: 10, username: 'rabar1' },
-      { id: 8, username: 'SAID' },
-      { id: 9, username: 'omer' },
-      { id: 15, username: 'rebin1' },
-      { id: 17, username: 'ali1' },
-      { id: 13, username: 'saed1' },
-      { id: 12, username: 'sidad1' },
-      { id: 4, username: 'mandwb1' },
-      { id: 11, username: 'jamal1' },
-    ],
+    list: seedUsers,
     itemTitle: 'username',
   },
   { title: 'Date', key: 'input_date', sortable: true, column: 'input_date', filterType: 'date' },
@@ -356,11 +293,16 @@ const headers = ref<TableHeader[]>([
     key: 'actions',
     sortable: false,
     align: 'center',
+    fixed: 'end',
+    exportable: false,
     cellProps: { class: 'table-action-column border-s-sm' },
     // headerProps: { class: 'table-action-column border-s-sm' },
   },
 ])
 const bodySlots: Array<string> = [
+  'id',
+  'inventory.name',
+  'partner.name',
   'invoice_no',
   'is_cash',
   'total_price',
@@ -370,6 +312,7 @@ const bodySlots: Array<string> = [
   'total_bonus',
   'invoice_status',
   'status',
+  'discount',
   'minus',
   'input_date',
   'created_at',
@@ -377,7 +320,7 @@ const bodySlots: Array<string> = [
 ]
 
 const tableRef = ref<InstanceType<typeof BDatatable>>()
-const baseUrl = ref<string>('https://demo.merycompany.com')
+const baseUrl = ref<string>('http://127.0.0.1:8000')
 
 onMounted(() => {
   getData()
@@ -600,16 +543,21 @@ function applyIdFilter(obj: BTableIdFilter) {
   if (obj.value) queryParams.value[obj.columnQuery] = obj.value
 }
 
+// `ordering` covers every sorted column (shift+click adds one with `multi-sort`).
 function applySort(obj: BTableSort) {
-  if (obj?.column && obj?.direction) {
-    if (obj.direction === 'asc') {
-      queryParams.value.ordering = obj.column
-    } else {
-      queryParams.value.ordering = `-${obj.column}`
-    }
-  } else {
-    queryParams.value.ordering = '-id'
+  queryParams.value.ordering = obj?.ordering || '-id'
+}
+
+// Several filters changed at once ("clear filters", a saved view): drop every
+// filter param, apply the new state like a restore, and fetch once.
+function handleFiltersChange(obj: BTableFiltersChange) {
+  for (const param of Object.keys(queryParams.value)) {
+    if (!['ordering', 'search', 'page', 'page_size'].includes(param)) delete queryParams.value[param]
   }
+  handleFiltersRestored(obj)
+  if (!obj.sort) queryParams.value.ordering = '-id'
+  queryParams.value.page = 1
+  getData()
 }
 
 function handleUpdateTextFilter(obj: BTableTextFilter) {

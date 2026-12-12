@@ -88,6 +88,9 @@ import type { LocalNumberSymbol } from './localFilter'
 const props = defineProps<{
   title: string
   columnKey: string
+  // Already-applied state; rendered as applied, nothing is emitted for it.
+  initialSymbol?: LocalNumberSymbol
+  initialValue?: string | number
 }>()
 
 const emit = defineEmits<{
@@ -96,9 +99,11 @@ const emit = defineEmits<{
 
 const dropdownWrapper = ref<HTMLDivElement | null>(null)
 const showDropdown = ref(false)
-const symbol = ref<LocalNumberSymbol>('=')
-const searchValue = ref('')
-const filterApplied = ref(false)
+const symbol = ref<LocalNumberSymbol>(props.initialSymbol || '=')
+const searchValue = ref(
+  props.initialValue === undefined || props.initialValue === null ? '' : String(props.initialValue),
+)
+const filterApplied = ref(searchValue.value.length > 0)
 const { t } = useLocale()
 // The math symbol is wrapped in an LTR isolate so `>=` keeps its shape inside RTL text.
 const numberFilterOptions = computed<Array<{ title: string; value: LocalNumberSymbol }>>(() => [

@@ -89,6 +89,10 @@ const props = defineProps<{
   title: string
   columnKey: string
   defaultSymbol?: LocalTextSymbol
+  // Already-applied state (a saved view, the URL, or a remount after a chip was
+  // removed). Rendered as applied; the parent already knows it, so nothing is emitted.
+  initialSymbol?: LocalTextSymbol
+  initialValue?: string
 }>()
 
 const emit = defineEmits<{
@@ -97,9 +101,9 @@ const emit = defineEmits<{
 
 const dropdownWrapper = ref<HTMLDivElement | null>(null)
 const showDropdown = ref(false)
-const symbol = ref<LocalTextSymbol>('co')
-const searchValue = ref('')
-const filterApplied = ref(false)
+const symbol = ref<LocalTextSymbol>(props.initialSymbol || props.defaultSymbol || 'co')
+const searchValue = ref(props.initialValue ?? '')
+const filterApplied = ref(!!props.initialValue?.trim())
 const { t } = useLocale()
 const textFilterOptions = computed<Array<{ title: string; value: LocalTextSymbol }>>(() => [
   { title: t('startWith'), value: 'sw' },
