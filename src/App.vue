@@ -85,6 +85,9 @@
       <template #[`partner.name`]="{ item }">
         <div style="white-space: nowrap">{{ item.partner.name }}</div>
       </template>
+      <template #note="{ item }">
+        <div style="white-space: nowrap">{{ item.note }}</div>
+      </template>
       <template #invoice_no="{ item }">
         <span style="color: #2196f3">{{ item.invoice_no }}</span>
       </template>
@@ -239,6 +242,15 @@ const headers = ref<TableHeader[]>([
     ],
   },
   {
+    title: 'Note',
+    key: 'note',
+    sortable: true,
+    column: 'note',
+    filterType: 'text',
+    editable: true,
+    resizable: true,
+  },
+  {
     title: 'Total Price',
     key: 'total_price',
     sortable: true,
@@ -314,6 +326,7 @@ const bodySlots: Array<string> = [
   'status',
   'discount',
   'minus',
+  'note',
   'input_date',
   'created_at',
   'actions',
