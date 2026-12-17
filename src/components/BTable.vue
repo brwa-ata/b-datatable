@@ -342,6 +342,7 @@
                   :style="header.align ? { textAlign: header.align } : undefined"
                   @mouseenter="onCellEnter($event, row.item, header.key)"
                   @mouseleave="onCellLeave(row.item, header.key)"
+                  @mousedown="hideCellTooltip"
                 >
                   <input
                     v-if="isEditing(row.item, header.key)"
@@ -468,6 +469,19 @@
         ></slot>
       </tfoot>
     </table>
+    <Teleport to="body">
+      <div
+        v-if="tooltip.visible"
+        ref="tooltipRef"
+        class="b__cell-tooltip"
+        :class="`b__cell-tooltip--${props.theme}`"
+        :dir="dir"
+        role="tooltip"
+        :style="{ top: `${tooltip.top}px`, left: `${tooltip.left}px`, fontFamily: tooltip.font }"
+      >
+        {{ tooltip.text }}
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -512,6 +526,8 @@ const props = defineProps({
   showSelect: { type: Boolean, default: false },
   // When true, a single click on a cell copies its displayed text to the clipboard (with a flash animation)
   copyOnCellClick: { type: Boolean, default: false },
+  // Hovering a body cell whose text is cut off (e.g. after resizing its column) shows the full text in a tooltip.
+  cellTooltip: { type: Boolean, default: true },
   // The sort to show as already applied, e.g. { column: 'id', direction: 'desc' }, or with
   // several columns { sortBy: [{ column, direction }, ...] }. BDatatable feeds its restored
   // sort through here; null clears the indicator.
@@ -773,6 +789,7 @@ function isCopied(item, key) {
 }
 
 function onCellEnter(event, item, key) {
+  scheduleCellTooltip(event.currentTarget, item, key)
   if (!props.copyOnCellClick) return
   clearTimeout(copyHoverTimer)
   const cell = event.currentTarget
@@ -784,6 +801,7 @@ function onCellEnter(event, item, key) {
 }
 
 function onCellLeave(item, key) {
+  hideCellTooltip()
   if (!props.copyOnCellClick) return
   clearTimeout(copyHoverTimer)
   copyHoverTimer = null
@@ -825,6 +843,72 @@ async function copyToClipboard(text) {
     // clipboard unavailable — nothing more we can do
   }
 }
+
+// ============================================
+// Overflow tooltip (`cellTooltip`)
+// ============================================
+// Hovering a body cell for TOOLTIP_DELAY shows its full text, but only when the text
+// does not fit (the cell, or an element a slot rendered inside it, is cut short).
+// The tooltip is teleported to <body> so the scrolling wrapper does not clip it.
+const TOOLTIP_DELAY = 500
+const TOOLTIP_GAP = 6
+const TOOLTIP_MARGIN = 8
+const tooltip = ref({ visible: false, text: '', top: 0, left: 0, font: '' })
+const tooltipRef = ref(null)
+let tooltipTimer = null
+
+const overflows = (el) => el.scrollWidth - el.clientWidth > 1 || el.scrollHeight - el.clientHeight > 1
+
+function isTruncated(cell) {
+  if (cell.scrollWidth - cell.clientWidth > 1) return true
+  for (const el of cell.querySelectorAll('*')) {
+    if (el.clientWidth > 0 && overflows(el) && getComputedStyle(el).overflow !== 'visible') return true
+  }
+  return false
+}
+
+function scheduleCellTooltip(cell, item, key) {
+  if (!props.cellTooltip) return
+  clearTimeout(tooltipTimer)
+  tooltipTimer = setTimeout(async () => {
+    tooltipTimer = null
+    if (isEditing(item, key) || !cell.isConnected || !isTruncated(cell)) return
+    const text = (cell.innerText || '').trim()
+    if (!text) return
+    // Outside the table, so it takes the cell's font instead of the page's.
+    tooltip.value = { visible: true, text, top: -9999, left: -9999, font: getComputedStyle(cell).fontFamily }
+    await nextTick()
+    positionCellTooltip(cell)
+  }, TOOLTIP_DELAY)
+}
+
+// Above the cell, aligned to its start edge; below it when there is no room above.
+// Kept inside the viewport horizontally.
+function positionCellTooltip(cell) {
+  const tip = tooltipRef.value
+  if (!tip || !cell.isConnected) return hideCellTooltip()
+  const rect = cell.getBoundingClientRect()
+  const { width, height } = tip.getBoundingClientRect()
+  const vw = document.documentElement.clientWidth
+  let top = rect.top - height - TOOLTIP_GAP
+  if (top < TOOLTIP_MARGIN) top = rect.bottom + TOOLTIP_GAP
+  let left = dir.value === 'rtl' ? rect.right - width : rect.left
+  left = Math.max(TOOLTIP_MARGIN, Math.min(left, vw - width - TOOLTIP_MARGIN))
+  tooltip.value = { ...tooltip.value, top, left }
+}
+
+function hideCellTooltip() {
+  clearTimeout(tooltipTimer)
+  tooltipTimer = null
+  if (tooltip.value.visible) tooltip.value = { visible: false, text: '', top: 0, left: 0, font: '' }
+}
+
+// The tooltip is fixed to the viewport, so any scroll would leave it behind.
+onMounted(() => window.addEventListener('scroll', hideCellTooltip, true))
+onUnmounted(() => {
+  window.removeEventListener('scroll', hideCellTooltip, true)
+  clearTimeout(tooltipTimer)
+})
 
 const searchQuery = ref('')
 
@@ -2588,6 +2672,50 @@ $density-compact-height: 34px;
 
 .b__table-wrapper.b__theme-dark .b__cell-copy--done {
   color: #81c784;
+}
+
+// Overflow tooltip, teleported to <body>, so it carries its own theme colors.
+.b__cell-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: min(420px, calc(100vw - 16px));
+  max-height: 50vh;
+  overflow: auto;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  pointer-events: none;
+  animation: b__cell-tooltip-in 0.12s ease-out;
+
+  &--light {
+    color: rgba(0, 0, 0, 0.87);
+    background-color: #ffffff;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.12),
+      0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+
+  &--dark {
+    color: rgba(255, 255, 255, 0.92);
+    background-color: #2c2c2c;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@keyframes b__cell-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 // Editable cells open their editor on a click.

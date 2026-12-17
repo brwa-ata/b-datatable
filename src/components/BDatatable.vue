@@ -602,6 +602,7 @@
       @click:row="handleRowClick"
       @db-click:row="handleRowDblClick"
       :copy-on-cell-click="props.copyOnCellClick"
+      :cell-tooltip="props.cellTooltip"
       v-bind="$attrs"
     >
       <template
@@ -987,6 +988,7 @@ const props = withDefaults(defineProps<BDatatableProps>(), {
   theme: 'light',
   itemKey: 'id',
   copyOnCellClick: false,
+  cellTooltip: true,
   tableToolbarBgColor: '',
   footerClass: '',
   rowClass: '',

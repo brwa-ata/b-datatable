@@ -291,6 +291,12 @@ With `copy-on-cell-click`, hovering a cell for 300ms shows a copy button in it. 
 the cell's text and shows a check mark. On an editable cell the button copies; a click anywhere else in the
 cell edits it.
 
+## Cut-off cells
+
+When a cell's text does not fit (for example after you resize its column), hovering the cell for 500ms shows
+the full text in a tooltip. The tooltip follows `theme` and the table direction, and it only appears for cells
+that are actually cut off. Turn it off with `:cell-tooltip="false"`.
+
 ## Row grouping
 
 ```

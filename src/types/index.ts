@@ -235,6 +235,8 @@ export default interface BDatatableProps {
   tableToolbarBgColor?: string
   /** Show a copy button on a cell after hovering it for 300ms; clicking it copies the cell's text. */
   copyOnCellClick?: boolean
+  /** Show the full text of a cut-off body cell (e.g. after resizing its column) in a tooltip on hover. Default `true`. */
+  cellTooltip?: boolean
   footerClass?: string
   rowClass?: RowClass | RowClassResolver
   defaultTextSymbol?: string
