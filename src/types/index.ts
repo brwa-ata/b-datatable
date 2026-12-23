@@ -43,6 +43,8 @@ export interface TableHeader {
   defaultSymbol?: string
   /** Keep the column visible while scrolling sideways, on the inline start or end edge. */
   fixed?: 'start' | 'end'
+  /** Start hidden in `BDatatable`; the user can show it from the columns menu, and a saved choice wins. */
+  hidden?: boolean
   /** Per-column switch for drag-to-resize; overrides the table's `resizableColumns`. */
   resizable?: boolean
   /** Double-click a cell to edit it; the table emits `update:cell` and leaves saving to you. */

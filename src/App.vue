@@ -244,6 +244,7 @@ const headers = ref<TableHeader[]>([
   {
     title: 'Note',
     key: 'note',
+    hidden: true,
     sortable: true,
     column: 'note',
     filterType: 'text',

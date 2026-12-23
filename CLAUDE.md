@@ -49,7 +49,7 @@ Release flow (from README): bump only the PATCH version in `package.json`, run `
   `emitFiltersChange`, which emits `update:filters` or, if the host has no listener, replays per-filter events.
   When you add a filter type, wire it into the state, the filtered-columns badge (`filteredKeys`), sanitizing, restoring and reset.
 - **Persistence**: everything is stored under `tableHeaderLocalStorageName` plus a suffix (`''` hidden columns,
-  `_order`, `_widths`, `_filters`, `_views`). `filters:restored` is emitted from setup (before the
+  `_hidden_defaults`, `_order`, `_widths`, `_filters`, `_views`). `filters:restored` is emitted from setup (before the
   host's `onMounted`). With `syncFiltersWithUrl` the URL param overrides localStorage on load.
 - **BTable helpers for custom header rows**: pinned columns, widths and sort/keyboard attributes are computed in
   `BTable` and handed to `BDatatable`'s `#headers` / `#footer` slots as `getHeaderAttrs` / `getCellAttrs` /

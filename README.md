@@ -201,6 +201,18 @@ cells paint a background so the scrolling columns slide under them: if your page
 
 Checked rows (`show-select`) are highlighted; change the color with `--b-row-selected-bg`.
 
+## Columns hidden by default
+
+Set `hidden: true` on a header to start with that column hidden. It stays in the toolbar's columns menu, so
+the user can show it:
+
+```js
+{ title: 'Note', key: 'note', column: 'note', sortable: true, hidden: true }
+```
+
+With `storeTableHeaderInLocalStorage` the user's choice is remembered and wins over `hidden` on the next load.
+"Restore Default" in the columns menu hides the column again.
+
 ## Column resizing
 
 `resizable-columns` (or `resizable: true` / `false` on one header) adds a drag handle to each header's

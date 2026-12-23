@@ -1405,13 +1405,27 @@ function snapshotFilters(): BTableStoredFilters {
 // Column layout: visibility, order, widths
 // ============================================
 
-function loadHiddenColumns() {
+/** Keys of the headers that start hidden (`hidden: true`). */
+function defaultHiddenKeys(): string[] {
+  return props.headers.filter((h) => h.hidden).map((h) => h.key)
+}
+
+/**
+ * What the user saved wins over `hidden: true`. `_hidden_defaults` lists the defaults that were in
+ * place at that save, so a header made hidden by default later still starts hidden for that user.
+ */
+function loadHiddenColumns(): Set<string> {
+  const defaults = defaultHiddenKeys()
   const saved = readStorage<string[]>(layoutKey(''))
-  if (Array.isArray(saved)) hiddenColumns.value = new Set(saved)
+  if (!Array.isArray(saved)) return new Set(defaults)
+  const known = readStorage<string[]>(layoutKey('_hidden_defaults'))
+  const knownSet = new Set(Array.isArray(known) ? known : [])
+  return new Set([...saved, ...defaults.filter((key) => !knownSet.has(key))])
 }
 
 function saveHiddenColumns() {
   writeStorage(layoutKey(''), [...hiddenColumns.value])
+  writeStorage(layoutKey('_hidden_defaults'), defaultHiddenKeys())
 }
 
 /** Saved keys that still exist, followed by any header added since. */
@@ -1431,6 +1445,8 @@ function saveColumnOrder() {
   writeStorage(layoutKey('_order'), columnOrder.value)
 }
 
+// Loaded before the watcher exists, so only a change made by the user is saved.
+hiddenColumns.value = loadHiddenColumns()
 watch(hiddenColumns, saveHiddenColumns, { deep: true })
 watch(columnOrder, saveColumnOrder, { deep: true })
 
@@ -1472,7 +1488,6 @@ function onClickOutside(e: Event) {
 onMounted(() => {
   columnOrder.value = props.headers.map((h) => h.key)
   loadColumnOrder()
-  loadHiddenColumns()
   document.addEventListener('click', onClickOutside)
 })
 
@@ -1566,7 +1581,7 @@ function onDragEnd() {
 
 function resetColumnOrder() {
   columnOrder.value = props.headers.map((h) => h.key)
-  hiddenColumns.value = new Set()
+  hiddenColumns.value = new Set(defaultHiddenKeys())
   if (Object.keys(columnWidths.value).length) handleColumnWidths({})
 }
 
